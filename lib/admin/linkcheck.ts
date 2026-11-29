@@ -37,7 +37,7 @@ function privateAddress(ip: string): boolean {
 }
 
 /** Throws a short message when the address is not a public web address. */
-async function assertPublic(url: URL): Promise<void> {
+export async function assertPublic(url: URL): Promise<void> {
   if (url.protocol !== 'https:') throw new Error('Not an https link');
   if (url.port && url.port !== '443') throw new Error('Unusual port');
   if (url.username || url.password) throw new Error('Link contains a login');

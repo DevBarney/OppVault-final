@@ -5,7 +5,7 @@ import Reviews from '../../components/admin/Reviews';
 import Submissions from '../../components/admin/Submissions';
 import SignOutButton from '../../components/admin/SignOutButton';
 import { dbConfigured } from '../../lib/admin/db';
-import ListingForm from '../../components/admin/ListingForm';
+import AddFromLink from '../../components/admin/AddFromLink';
 import { countPendingSubmissions } from '../../lib/admin/listing';
 import { KINDS } from '../../lib/admin/kinds';
 import Link from 'next/link';
@@ -14,16 +14,17 @@ import Team from '../../components/admin/Team';
 import { requireSession } from '../../lib/admin/session';
 import { getDuplicates, getOverview, getQueue } from '../../lib/admin/board';
 import { listProblemLinks } from '../../lib/admin/linkcheck';
-import { AdminTabs, DuplicatesPanel, LinksTab, OverviewTab, isTab, type TabId } from '../../components/admin/BoardPanels';
+import { AdminTabs, DuplicatesPanel, ExpiredPanel, LinksTab, ListingsSubnav, OverviewTab, isTab, isView, type ListingsView, type TabId } from '../../components/admin/BoardPanels';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; view?: string }> }) {
   const session = await requireSession();
   if (session.role !== 'owner') redirect('/admin/blog');
   const connected = dbConfigured();
-  const { tab: rawTab } = await searchParams;
+  const { tab: rawTab, view: rawView } = await searchParams;
   const tab: TabId = isTab(rawTab) ? rawTab : 'overview';
+  const view: ListingsView = isView(rawView) ? rawView : 'manage';
   const [pending, overview] = connected ? await Promise.all([countPendingSubmissions(), getOverview()]) : [0, null];
   const waiting = overview ? overview.pending_submissions + overview.pending_reviews : pending;
   return (
@@ -47,12 +48,6 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       <AdminTabs active={tab} badges={{ queue: waiting, links: overview?.links.broken ?? 0 }} />
 
-      {pending > 0 ? (
-        <p className="adm__notice adm__notice--warn" role="status">
-          {pending} visitor {pending === 1 ? 'suggestion is' : 'suggestions are'} waiting for review. <Link className="adm__link" href="/admin?tab=queue#suggestions">Review {pending === 1 ? 'it' : 'them'}</Link>
-        </p>
-      ) : null}
-
       {tab === 'overview' ? (
         overview ? (
           <OverviewTab o={overview} queue={await getQueue()} />
@@ -63,32 +58,38 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {tab === 'listings' ? (
         <>
-      <div className="adm__panel">
-        <h2 className="adm__h2">Upload a CSV</h2>
-        <p className="adm__muted">
-          Pick what you are uploading, download the template, fill it in (Excel or Google Sheets, then save as CSV), and upload it. The
-          file is checked first and nothing is saved until you press Import. Uploading the same <b>opportunity_id</b> again updates that
-          listing instead of creating a duplicate.
-        </p>
-        <Importer kinds={KINDS} canImport={connected} />
-      </div>
+          <ListingsSubnav active={view} badges={{ cleanup: overview ? overview.expired_live : 0 }} />
 
-      <div className="adm__panel" id="add-one">
-        <h2 className="adm__h2">Add one listing</h2>
-        <p className="adm__muted">
-          Type in a single scholarship, fellowship, grant, course, event or student offer. It is checked by the same rules as a CSV row. If the title or
-          the official link is already listed, you are warned before anything is saved.
-        </p>
-        <ListingForm canSave={connected} />
-      </div>
+          {view === 'manage' ? (
+            <div className="adm__panel">
+              <h2 className="adm__h2">Manage what is live</h2>
+              <p className="adm__muted">Find a listing, then hide it without deleting it, show it again, or remove it for good.</p>
+              <Manager kinds={KINDS} />
+            </div>
+          ) : null}
 
-      <div className="adm__panel">
-        <h2 className="adm__h2">Manage what is live</h2>
-        <p className="adm__muted">Hide a listing without deleting it, show it again, or remove it for good.</p>
-        <Manager kinds={KINDS} />
-      </div>
+          {view === 'add' ? (
+            <div className="adm__panel" id="add-one">
+              <h2 className="adm__h2">Add one listing</h2>
+              <p className="adm__muted">
+                Paste a link and the details are filled in for you, or type in a single scholarship, fellowship, grant, course, event or student offer yourself. It is checked by the same rules as a CSV row. If the title or
+                the official link is already listed, you are warned before anything is saved.
+              </p>
+              <AddFromLink canSave={connected} />
+            </div>
+          ) : null}
 
-          <DuplicatesPanel dup={connected ? await getDuplicates() : null} />
+          {view === 'upload' ? (
+            <>
+              <div className="adm__panel">
+                <h2 className="adm__h2">Upload a CSV</h2>
+                <p className="adm__muted">
+                  Pick what you are uploading, download the template, fill it in (Excel or Google Sheets, then save as CSV), and upload it. The
+                  file is checked first and nothing is saved until you press Import. Uploading the same <b>opportunity_id</b> again updates that
+                  listing instead of creating a duplicate.
+                </p>
+                <Importer kinds={KINDS} canImport={connected} />
+              </div>
       <div className="adm__panel">
         <h2 className="adm__h2">Column guide</h2>
         <ul className="adm__list">
@@ -103,13 +104,26 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </ul>
         <p className="adm__muted">Only add real listings you have checked against the official source. Invented ones should never be uploaded.</p>
       </div>
+            </>
+          ) : null}
+
+          {view === 'cleanup' ? (
+            overview ? (
+              <>
+                <ExpiredPanel o={overview} queue={await getQueue()} />
+                <DuplicatesPanel dup={connected ? await getDuplicates() : null} />
+              </>
+            ) : (
+              <p className="adm__notice adm__notice--warn">Clean up needs the database connection.</p>
+            )
+          ) : null}
         </>
       ) : null}
 
       {tab === 'queue' ? (
         <>
       <div className="adm__panel" id="suggestions">
-        <h2 className="adm__h2">Suggestions from visitors</h2>
+        <h2 className="adm__h2">Suggestions from visitors{overview && overview.pending_submissions > 0 ? <span className="adm__chip adm__chip--draft">{overview.pending_submissions} waiting</span> : null}</h2>
         <p className="adm__muted">
           People can suggest opportunities at <code>/submit</code>. Open the official link and check it is genuine before you approve.
           Use Review and edit to fix or add details before approving. Approve and publish sends it live as it is; Approve as draft keeps it hidden; rejecting keeps a record. Nothing goes live by itself.
@@ -118,7 +132,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </div>
 
       <div className="adm__panel" id="reviews">
-        <h2 className="adm__h2">Reviews from visitors</h2>
+        <h2 className="adm__h2">Reviews from visitors{overview && overview.pending_reviews > 0 ? <span className="adm__chip adm__chip--draft">{overview.pending_reviews} waiting</span> : null}</h2>
         <p className="adm__muted">
           People can leave a review at <code>/reviews</code>. Nothing appears on the website until you approve it. Rejecting a review also removes its photo.
         </p>
@@ -156,7 +170,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <h2 className="adm__h2">Blog posts and writers</h2>
         <p className="adm__muted">
           Write a single post here, or give a team member a writer account. Writers can only write drafts and send them to you for review. You publish.
-          (To upload many posts at once, use section 1 with the Blog posts type.)
+          (To upload many posts at once, use Listings, then Upload a CSV, with the Blog posts type.)
         </p>
         <p><Link className="adm__link" href="/admin/blog">Open the blog editor</Link></p>
         <Team />
