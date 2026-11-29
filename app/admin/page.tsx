@@ -27,6 +27,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const tab: TabId = isTab(rawTab) ? rawTab : 'overview';
   const view: ListingsView = isView(rawView) ? rawView : 'manage';
   const [pending, overview] = connected ? await Promise.all([countPendingSubmissions(), getOverview()]) : [0, null];
+  const rs = tab === 'email' && connected ? await reminderStats() : null;
   const waiting = overview ? overview.pending_submissions + overview.pending_reviews : pending;
   return (
     <section className="adm__wrap adm__wrap--board">
@@ -161,9 +162,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           I applied are skipped, and every email has a turn-off link. It is in <b>{process.env.REMINDERS_SEND?.trim().toLowerCase() === 'on' ? 'live' : 'preview'}</b> mode:
           {process.env.REMINDERS_SEND?.trim().toLowerCase() === 'on' ? ' reminders are being sent.' : ' only a sample goes to your inbox. Add REMINDERS_SEND=on in Vercel to start sending.'}
         </p>
-        {(await reminderStats()) ? (
+        {rs ? (
           <p className="adm__muted">
-            Waiting right now: <b>{(await reminderStats())?.people ?? 0}</b> people, <b>{(await reminderStats())?.listings ?? 0}</b> listings. Sent so far: <b>{(await reminderStats())?.sent_total ?? 0}</b>. Turned off: <b>{(await reminderStats())?.opted_out ?? 0}</b>.
+            Waiting right now: <b>{rs?.people ?? 0}</b> people, <b>{rs?.listings ?? 0}</b> listings. Sent so far: <b>{rs?.sent_total ?? 0}</b>. Turned off: <b>{rs?.opted_out ?? 0}</b>.
           </p>
         ) : null}
       </div>
