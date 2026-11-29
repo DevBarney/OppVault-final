@@ -5,7 +5,7 @@ import Reviews from '../../components/admin/Reviews';
 import Submissions from '../../components/admin/Submissions';
 import SignOutButton from '../../components/admin/SignOutButton';
 import { dbConfigured } from '../../lib/admin/db';
-import ListingForm from '../../components/admin/ListingForm';
+import AddFromLink from '../../components/admin/AddFromLink';
 import { countPendingSubmissions } from '../../lib/admin/listing';
 import { KINDS } from '../../lib/admin/kinds';
 import Link from 'next/link';
@@ -72,10 +72,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <div className="adm__panel" id="add-one">
               <h2 className="adm__h2">Add one listing</h2>
               <p className="adm__muted">
-                Type in a single scholarship, fellowship, grant, course, event or student offer. It is checked by the same rules as a CSV row. If the title or
+                Paste a link and the details are filled in for you, or type in a single scholarship, fellowship, grant, course, event or student offer yourself. It is checked by the same rules as a CSV row. If the title or
                 the official link is already listed, you are warned before anything is saved.
               </p>
-              <ListingForm canSave={connected} />
+              <AddFromLink canSave={connected} />
             </div>
           ) : null}
 
