@@ -64,7 +64,7 @@ export default function AddFromLink({ canSave }: { canSave: boolean }) {
           </button>
         </div>
         <p className="adm__muted">
-          OppVault reads the page, then searches the web for the provider&apos;s official details and fills in the form. Check every field before saving. The listing is saved as a hidden draft unless you tick publish.
+          OppVault reads the page, follows its links to the provider&apos;s official page, and fills in the form from both. Check every field before saving. The listing is saved as a hidden draft unless you tick publish.
         </p>
         {error ? (
           <p className="adm__notice adm__notice--error" role="alert">
@@ -76,17 +76,12 @@ export default function AddFromLink({ canSave }: { canSave: boolean }) {
       {reply?.values ? (
         <>
           <p className="adm__notice adm__notice--ok" role="status">
-            {reply.researched ? 'Researched on the web. ' : 'Read from the page only. '}
+            {reply.researched ? 'Checked the provider\'s own page too. ' : 'Read from the pasted page only (no official page could be found). '}
             Found: {reply.found?.join(', ') || 'nothing useful'}.{' '}
             {reply.missing && reply.missing.length > 0 ? `Not found, fill in by hand if needed: ${reply.missing.join(', ')}.` : ''}
             {reply.thin && !reply.researched ? ' The page has very little text (it may load its content with scripts), so check carefully.' : ''}
           </p>
           {reply.notes ? <p className="adm__notice adm__notice--warn">Double check: {reply.notes}</p> : null}
-          {reply.researchAvailable === false ? (
-            <p className="adm__notice adm__notice--warn">
-              Web research is switched off. To let OppVault search for details beyond the page, add <code>ANTHROPIC_API_KEY</code> in Vercel (Settings, Environment Variables) and redeploy.
-            </p>
-          ) : null}
           {reply.researchError ? <p className="adm__notice adm__notice--warn">The web search did not finish ({reply.researchError}). Showing what the page itself says.</p> : null}
           {reply.pageError ? <p className="adm__notice adm__notice--warn">The pasted page could not be read ({reply.pageError}). The details come from the web search.</p> : null}
           {reply.sources && reply.sources.length > 0 ? (

@@ -1,6 +1,7 @@
 import { sameOrigin, sessionFromRequest } from '../../../../lib/admin/auth';
 import { json } from '../../../../lib/admin/http';
 import { extractListing, type Extracted } from '../../../../lib/admin/extract';
+import { discover } from '../../../../lib/admin/discover';
 import { fetchPage } from '../../../../lib/admin/fetchpage';
 import { research, researchAvailable } from '../../../../lib/admin/research';
 
@@ -48,6 +49,20 @@ export async function POST(request: Request): Promise<Response> {
       researched = true;
     } catch (e) {
       researchError = e instanceof Error ? e.message : 'The web research did not finish.';
+    }
+  }
+  if (!researched && page.ok && base) {
+    // Free route: follow the official links on the page (or a plain search) and read the provider's own page.
+    try {
+      const d = await discover(page.finalUrl, page.html, values);
+      if (d.used) {
+        values = { ...values, ...Object.fromEntries(Object.entries(d.values).filter(([, v]) => typeof v === 'string' && v !== '')) } as Extracted;
+        sources = d.sources;
+        notes = d.notes;
+        researched = true;
+      }
+    } catch {
+      /* the page alone is still a good start */
     }
   }
   if (!values.link) values.link = url;
