@@ -623,3 +623,33 @@ $$;
 
 revoke all on function public.link_check_queue(int), public.admin_overview(), public.admin_queue(), public.admin_duplicates(int) from public, anon, authenticated;
 grant execute on function public.link_check_queue(int), public.admin_overview(), public.admin_queue(), public.admin_duplicates(int) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Auto clean-up: hide listings that closed a while ago (never deletes; they can be shown again).
+-- ---------------------------------------------------------------------------
+alter table public.opportunities add column if not exists auto_hidden_at timestamptz;
+
+create or replace function public.admin_auto_archive(p_days int default 14) returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  update public.opportunities
+     set published = false, auto_hidden_at = now()
+   where published and deadline is not null and deadline < current_date - greatest(p_days, 1);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.admin_recent_archived(p_limit int default 30) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'total', (select count(*) from public.opportunities where not published and auto_hidden_at is not null),
+    'items', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select id, category, slug, title, provider, deadline, auto_hidden_at from public.opportunities
+        where not published and auto_hidden_at is not null
+        order by auto_hidden_at desc, title asc limit greatest(1, least(p_limit, 100))) x)
+  );
+$$;
+
+revoke all on function public.admin_auto_archive(int), public.admin_recent_archived(int) from public, anon, authenticated;
+grant execute on function public.admin_auto_archive(int), public.admin_recent_archived(int) to service_role;

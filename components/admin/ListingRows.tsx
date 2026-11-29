@@ -20,15 +20,21 @@ type Props = {
   empty: string;
   /** When set, a button hides every row in one go. */
   bulkLabel?: string;
+  /** "show" turns the Hide button into Show again (for listings that were hidden). */
+  mode?: 'hide' | 'show';
+  /** For duplicates: one button keeps the first row and hides the rest. */
+  keepFirst?: boolean;
 };
 
 /** A list of live listings with a Hide button on each. Hiding keeps the listing; it only takes it off the website. */
-export default function ListingRows({ rows, empty, bulkLabel }: Props) {
+export default function ListingRows({ rows, empty, bulkLabel, mode = 'hide', keepFirst }: Props) {
   const router = useRouter();
   const [gone, setGone] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const shown = rows.filter((r) => !gone.includes(r.id));
+
+  const showing = mode === 'show';
 
   async function hide(ids: string[]) {
     setBusy(true);
@@ -37,12 +43,12 @@ export default function ListingRows({ rows, empty, bulkLabel }: Props) {
       const res = await fetch('/api/admin/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ kind: 'opportunities', ids, action: 'unpublish' }),
+        body: JSON.stringify({ kind: 'opportunities', ids, action: showing ? 'publish' : 'unpublish' }),
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (data.ok) {
         setGone((g) => [...g, ...ids]);
-        setMsg(ids.length === 1 ? 'Hidden. It is no longer on the website.' : `${ids.length} listings hidden. They are no longer on the website.`);
+        setMsg(showing ? (ids.length === 1 ? 'Live again.' : `${ids.length} listings are live again.`) : ids.length === 1 ? 'Hidden. It is no longer on the website.' : `${ids.length} listings hidden. They are no longer on the website.`);
         router.refresh();
       } else setMsg(data.error ?? 'Nothing was changed.');
     } catch {
@@ -69,6 +75,13 @@ export default function ListingRows({ rows, empty, bulkLabel }: Props) {
           </button>
         </p>
       ) : null}
+      {keepFirst && shown.length > 1 ? (
+        <p>
+          <button type="button" className="adm__ghost adm__ghost--on" disabled={busy} onClick={() => void hide(shown.slice(1).map((r) => r.id))}>
+            Keep the oldest, hide the other {shown.length - 1}
+          </button>
+        </p>
+      ) : null}
       <ul className="adm__rows adm__rows--plain">
         {shown.map((r) => (
           <li key={r.id}>
@@ -86,7 +99,7 @@ export default function ListingRows({ rows, empty, bulkLabel }: Props) {
                 </a>
               ) : null}
               <button type="button" className="adm__ghost" disabled={busy} onClick={() => void hide([r.id])}>
-                Hide
+                {showing ? 'Show again' : 'Hide'}
               </button>
             </div>
           </li>

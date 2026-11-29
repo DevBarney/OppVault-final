@@ -3,6 +3,7 @@ import { CATEGORIES } from '../../lib/categories';
 import { daysUntil, formatDate } from '../../lib/dates';
 import type { Duplicates, Overview, Queue, QueueItem } from '../../lib/admin/board';
 import type { BrokenLink } from '../../lib/admin/linkcheck';
+import ArchivePanel from './ArchivePanel';
 import LinkCheckButton from './LinkCheckButton';
 import ListingRows, { type Row } from './ListingRows';
 
@@ -243,6 +244,30 @@ export function LinksTab({ o, broken, unsure }: { o: Overview; broken: BrokenLin
   );
 }
 
+export function TidyPanel({ stale, archived }: { stale: number; archived: { total: number; items: (QueueItem & { auto_hidden_at: string })[] } | null }) {
+  const rows: Row[] = (archived?.items ?? []).map((q) => ({
+    id: q.id,
+    title: q.title,
+    meta: `${catLabel(q.category)} | ${q.provider} | closed ${formatDate(q.deadline)} | hidden ${formatDate(q.auto_hidden_at.slice(0, 10))}`,
+    href: `/${q.category}/${q.slug}`,
+  }));
+  return (
+    <div className="adm__panel" id="tidy">
+      <h2 className="adm__h2">Automatic tidy-up</h2>
+      <p className="adm__muted">
+        Listings that closed more than 14 days ago are hidden automatically every night, so the site always feels fresh. Nothing is deleted: every hidden listing can be shown again below.
+      </p>
+      <ArchivePanel stale={stale} />
+      {rows.length > 0 ? (
+        <>
+          <h3 className="adm__subtitle">Recently hidden by the tidy-up ({nf.format(archived?.total ?? 0)})</h3>
+          <ListingRows rows={rows} empty="Nothing hidden yet." mode="show" />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function DuplicatesPanel({ dup }: { dup: Duplicates | null }) {
   return (
     <div className="adm__panel" id="duplicates">
@@ -266,6 +291,7 @@ export function DuplicatesPanel({ dup }: { dup: Duplicates | null }) {
                     href: `/${i.category}/${i.slug}`,
                   }))}
                   empty="All hidden."
+                  keepFirst
                 />
               </div>
             ))}

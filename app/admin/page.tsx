@@ -12,9 +12,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Team from '../../components/admin/Team';
 import { requireSession } from '../../lib/admin/session';
-import { getDuplicates, getOverview, getQueue } from '../../lib/admin/board';
+import { countStale, getArchived, getDuplicates, getOverview, getQueue } from '../../lib/admin/board';
 import { listProblemLinks } from '../../lib/admin/linkcheck';
-import { AdminTabs, DuplicatesPanel, ExpiredPanel, LinksTab, ListingsSubnav, OverviewTab, isTab, isView, type ListingsView, type TabId } from '../../components/admin/BoardPanels';
+import { AdminTabs, DuplicatesPanel, ExpiredPanel, LinksTab, ListingsSubnav, OverviewTab, TidyPanel, isTab, isView, type ListingsView, type TabId } from '../../components/admin/BoardPanels';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,6 +110,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           {view === 'cleanup' ? (
             overview ? (
               <>
+                <TidyPanel stale={await countStale()} archived={await getArchived()} />
                 <ExpiredPanel o={overview} queue={await getQueue()} />
                 <DuplicatesPanel dup={connected ? await getDuplicates() : null} />
               </>
