@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { ImageResponse } from 'next/og';
 import { getCategory, isCategorySlug } from '../../../lib/categories';
 import { getOpportunity } from '../../../lib/data';
@@ -10,14 +12,16 @@ export const alt = 'An opportunity on OppVault';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 export const revalidate = 3600;
+export const runtime = 'nodejs';
 
 const NAVY = '#04106b';
 const GOLD = '#fbb800';
 const SKY = '#0db4f8';
 
-const regular = fetch(new URL('../../../lib/og/Poppins-Regular.ttf', import.meta.url)).then((r) => r.arrayBuffer());
-const bold = fetch(new URL('../../../lib/og/Poppins-Bold.ttf', import.meta.url)).then((r) => r.arrayBuffer());
-const mark = fetch(new URL('../../../lib/og/mark.png', import.meta.url)).then((r) => r.arrayBuffer());
+const asset = (name: string) => readFile(path.join(process.cwd(), 'lib', 'og', name));
+const regular = asset('Poppins-Regular.ttf');
+const bold = asset('Poppins-Bold.ttf');
+const mark = asset('mark.png');
 
 function cut(text: string, max: number): string {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -39,7 +43,7 @@ export default async function Image({ params }: { params: Promise<{ category: st
   const cat = isCategorySlug(category) ? getCategory(category) : undefined;
   const item = cat && isCategorySlug(category) ? await getOpportunity(category, slug) : null;
   const [fontRegular, fontBold, markBytes] = await Promise.all([regular, bold, mark]);
-  const markSrc = `data:image/png;base64,${Buffer.from(markBytes).toString('base64')}`;
+  const markSrc = `data:image/png;base64,${markBytes.toString('base64')}`;
 
   const title = cut(item?.title ?? 'OppVault', 120);
   const fontSize = title.length > 90 ? 50 : title.length > 60 ? 58 : title.length > 36 ? 68 : 80;
@@ -101,8 +105,8 @@ export default async function Image({ params }: { params: Promise<{ category: st
     {
       ...size,
       fonts: [
-        { name: 'Poppins', data: fontRegular, weight: 400, style: 'normal' },
-        { name: 'Poppins', data: fontBold, weight: 700, style: 'normal' },
+        { name: 'Poppins', data: fontRegular.buffer.slice(fontRegular.byteOffset, fontRegular.byteOffset + fontRegular.byteLength) as ArrayBuffer, weight: 400, style: 'normal' },
+        { name: 'Poppins', data: fontBold.buffer.slice(fontBold.byteOffset, fontBold.byteOffset + fontBold.byteLength) as ArrayBuffer, weight: 700, style: 'normal' },
       ],
     },
   );
