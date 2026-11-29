@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: item.summary,
     alternates: { canonical: `/${category}/${slug}` },
     robots: item.is_sample ? { index: false, follow: false } : undefined,
-  });
+  }, { image: `/${category}/${slug}/opengraph-image` });
 }
 
 export default async function OpportunityPage({ params }: Props) {

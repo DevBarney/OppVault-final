@@ -13,6 +13,7 @@ import { redirect } from 'next/navigation';
 import Team from '../../components/admin/Team';
 import { requireSession } from '../../lib/admin/session';
 import { countStale, getArchived, getDuplicates, getOverview, getQueue } from '../../lib/admin/board';
+import { reminderStats } from '../../lib/admin/reminders';
 import { listProblemLinks } from '../../lib/admin/linkcheck';
 import { AdminTabs, DuplicatesPanel, ExpiredPanel, LinksTab, ListingsSubnav, OverviewTab, TidyPanel, isTab, isView, type ListingsView, type TabId } from '../../components/admin/BoardPanels';
 
@@ -153,6 +154,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {tab === 'email' ? (
         <>
+      <div className="adm__panel">
+        <h2 className="adm__h2">Deadline reminders</h2>
+        <p className="adm__muted">
+          Every night, people who saved a listing get one email when it closes within three days. Nobody is emailed twice about the same listing, people who tap
+          I applied are skipped, and every email has a turn-off link. It is in <b>{process.env.REMINDERS_SEND?.trim().toLowerCase() === 'on' ? 'live' : 'preview'}</b> mode:
+          {process.env.REMINDERS_SEND?.trim().toLowerCase() === 'on' ? ' reminders are being sent.' : ' only a sample goes to your inbox. Add REMINDERS_SEND=on in Vercel to start sending.'}
+        </p>
+        {(await reminderStats()) ? (
+          <p className="adm__muted">
+            Waiting right now: <b>{(await reminderStats())?.people ?? 0}</b> people, <b>{(await reminderStats())?.listings ?? 0}</b> listings. Sent so far: <b>{(await reminderStats())?.sent_total ?? 0}</b>. Turned off: <b>{(await reminderStats())?.opted_out ?? 0}</b>.
+          </p>
+        ) : null}
+      </div>
+
       <div className="adm__panel">
         <h2 className="adm__h2">Email your subscribers</h2>
         <p className="adm__muted">
