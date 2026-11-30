@@ -27,6 +27,8 @@ const CSP = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The share images read their fonts and logo from disk, so make sure those files ship with the function.
+  outputFileTracingIncludes: { '/[category]/[slug]/opengraph-image': ['./lib/og/**'] },
   // Smaller pictures for browsers that support AVIF, WebP for the rest.
   images: { formats: ['image/avif', 'image/webp'] },
   async headers() {

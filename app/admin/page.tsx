@@ -12,9 +12,10 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Team from '../../components/admin/Team';
 import { requireSession } from '../../lib/admin/session';
-import { getDuplicates, getOverview, getQueue } from '../../lib/admin/board';
+import { countStale, getArchived, getDuplicates, getOverview, getQueue } from '../../lib/admin/board';
+import { reminderStats } from '../../lib/admin/reminders';
 import { listProblemLinks } from '../../lib/admin/linkcheck';
-import { AdminTabs, DuplicatesPanel, ExpiredPanel, LinksTab, ListingsSubnav, OverviewTab, isTab, isView, type ListingsView, type TabId } from '../../components/admin/BoardPanels';
+import { AdminTabs, DuplicatesPanel, ExpiredPanel, LinksTab, ListingsSubnav, OverviewTab, TidyPanel, isTab, isView, type ListingsView, type TabId } from '../../components/admin/BoardPanels';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const tab: TabId = isTab(rawTab) ? rawTab : 'overview';
   const view: ListingsView = isView(rawView) ? rawView : 'manage';
   const [pending, overview] = connected ? await Promise.all([countPendingSubmissions(), getOverview()]) : [0, null];
+  const rs = tab === 'email' && connected ? await reminderStats() : null;
   const waiting = overview ? overview.pending_submissions + overview.pending_reviews : pending;
   return (
     <section className="adm__wrap adm__wrap--board">
@@ -110,6 +112,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           {view === 'cleanup' ? (
             overview ? (
               <>
+                <TidyPanel stale={await countStale()} archived={await getArchived()} />
                 <ExpiredPanel o={overview} queue={await getQueue()} />
                 <DuplicatesPanel dup={connected ? await getDuplicates() : null} />
               </>
@@ -152,6 +155,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {tab === 'email' ? (
         <>
+      <div className="adm__panel">
+        <h2 className="adm__h2">Deadline reminders</h2>
+        <p className="adm__muted">
+          Every night, people who saved a listing get one email when it closes within three days. Nobody is emailed twice about the same listing, people who tap
+          I applied are skipped, and every email has a turn-off link. It is in <b>{process.env.REMINDERS_SEND?.trim().toLowerCase() === 'on' ? 'live' : 'preview'}</b> mode:
+          {process.env.REMINDERS_SEND?.trim().toLowerCase() === 'on' ? ' reminders are being sent.' : ' only a sample goes to your inbox. Add REMINDERS_SEND=on in Vercel to start sending.'}
+        </p>
+        {rs ? (
+          <p className="adm__muted">
+            Waiting right now: <b>{rs?.people ?? 0}</b> people, <b>{rs?.listings ?? 0}</b> listings. Sent so far: <b>{rs?.sent_total ?? 0}</b>. Turned off: <b>{rs?.opted_out ?? 0}</b>.
+          </p>
+        ) : null}
+      </div>
+
       <div className="adm__panel">
         <h2 className="adm__h2">Email your subscribers</h2>
         <p className="adm__muted">

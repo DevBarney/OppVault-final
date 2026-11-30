@@ -623,3 +623,117 @@ $$;
 
 revoke all on function public.link_check_queue(int), public.admin_overview(), public.admin_queue(), public.admin_duplicates(int) from public, anon, authenticated;
 grant execute on function public.link_check_queue(int), public.admin_overview(), public.admin_queue(), public.admin_duplicates(int) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Auto clean-up: hide listings that closed a while ago (never deletes; they can be shown again).
+-- ---------------------------------------------------------------------------
+alter table public.opportunities add column if not exists auto_hidden_at timestamptz;
+
+create or replace function public.admin_auto_archive(p_days int default 14) returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  update public.opportunities
+     set published = false, auto_hidden_at = now()
+   where published and deadline is not null and deadline < current_date - greatest(p_days, 1);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.admin_recent_archived(p_limit int default 30) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'total', (select count(*) from public.opportunities where not published and auto_hidden_at is not null),
+    'items', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select id, category, slug, title, provider, deadline, auto_hidden_at from public.opportunities
+        where not published and auto_hidden_at is not null
+        order by auto_hidden_at desc, title asc limit greatest(1, least(p_limit, 100))) x)
+  );
+$$;
+
+revoke all on function public.admin_auto_archive(int), public.admin_recent_archived(int) from public, anon, authenticated;
+grant execute on function public.admin_auto_archive(int), public.admin_recent_archived(int) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Deadline reminders: one email per saved listing that closes within 3 days (migration deadline_reminders)
+-- reminder_log makes sure nobody is emailed twice about the same listing and deadline.
+-- reminder_optout holds people who turned reminders off. Both are private (no policies); only the
+-- service role, through the functions below, reads or writes them.
+-- ---------------------------------------------------------------------------
+create table if not exists public.reminder_log (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  category text not null,
+  slug text not null,
+  deadline date not null,
+  sent_at timestamptz not null default now(),
+  primary key (user_id, category, slug, deadline)
+);
+alter table public.reminder_log enable row level security;
+create table if not exists public.reminder_optout (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.reminder_optout enable row level security;
+
+create or replace function public.reminder_due(p_days int default 3, p_limit int default 80)
+returns jsonb language sql security definer set search_path = public, auth as $$
+  with due as (
+    select s.user_id, s.category, s.slug, o.title, o.provider, o.deadline
+    from public.saved_items s
+    join public.opportunities o on o.category = s.category and o.slug = s.slug
+    where o.published
+      and o.deadline between current_date + 1 and current_date + greatest(p_days, 1)
+      and not exists (select 1 from public.reminder_optout x where x.user_id = s.user_id)
+      and not exists (select 1 from public.reminder_log l where l.user_id = s.user_id and l.category = s.category and l.slug = s.slug and l.deadline = o.deadline)
+      and not exists (select 1 from public.applied_items a where a.user_id = s.user_id and a.category = s.category and a.slug = s.slug)
+  ), people as (
+    select d.user_id, u.email::text as email,
+      jsonb_agg(jsonb_build_object('category', d.category, 'slug', d.slug, 'title', d.title, 'provider', d.provider, 'deadline', d.deadline) order by d.deadline, d.title) as items
+    from due d join auth.users u on u.id = d.user_id
+    where u.email is not null and u.email <> ''
+    group by d.user_id, u.email
+    order by min(d.deadline)
+    limit greatest(p_limit, 1)
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('user_id', user_id, 'email', email, 'items', items)), '[]'::jsonb) from people;
+$$;
+
+create or replace function public.reminder_count(p_days int default 3)
+returns jsonb language sql security definer set search_path = public, auth as $$
+  select jsonb_build_object(
+    'people', count(distinct s.user_id),
+    'listings', count(*),
+    'opted_out', (select count(*) from public.reminder_optout),
+    'sent_total', (select count(*) from public.reminder_log))
+  from public.saved_items s
+  join public.opportunities o on o.category = s.category and o.slug = s.slug
+  where o.published
+    and o.deadline between current_date + 1 and current_date + greatest(p_days, 1)
+    and not exists (select 1 from public.reminder_optout x where x.user_id = s.user_id)
+    and not exists (select 1 from public.reminder_log l where l.user_id = s.user_id and l.category = s.category and l.slug = s.slug and l.deadline = o.deadline)
+    and not exists (select 1 from public.applied_items a where a.user_id = s.user_id and a.category = s.category and a.slug = s.slug);
+$$;
+
+-- Claim before sending: returns how many rows were newly recorded (0 means someone else already did it).
+create or replace function public.reminder_claim(p_user uuid, p_items jsonb)
+returns int language sql security definer set search_path = public as $$
+  with ins as (
+    insert into public.reminder_log (user_id, category, slug, deadline)
+    select p_user, i->>'category', i->>'slug', (i->>'deadline')::date from jsonb_array_elements(p_items) i
+    on conflict do nothing returning 1)
+  select count(*)::int from ins;
+$$;
+
+create or replace function public.reminder_release(p_user uuid, p_items jsonb)
+returns void language sql security definer set search_path = public as $$
+  delete from public.reminder_log l using jsonb_array_elements(p_items) i
+  where l.user_id = p_user and l.category = i->>'category' and l.slug = i->>'slug' and l.deadline = (i->>'deadline')::date;
+$$;
+
+create or replace function public.reminder_opt_out(p_user uuid)
+returns void language sql security definer set search_path = public as $$
+  insert into public.reminder_optout (user_id) values (p_user) on conflict do nothing;
+$$;
+
+revoke all on function public.reminder_due(int, int), public.reminder_count(int), public.reminder_claim(uuid, jsonb), public.reminder_release(uuid, jsonb), public.reminder_opt_out(uuid) from public, anon, authenticated;
+grant execute on function public.reminder_due(int, int), public.reminder_count(int), public.reminder_claim(uuid, jsonb), public.reminder_release(uuid, jsonb), public.reminder_opt_out(uuid) to service_role;

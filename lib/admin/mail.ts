@@ -167,6 +167,25 @@ export async function sendTest(to: string, subject: string, html: string, text: 
 /** Where replies to our emails go. Set RESEND_REPLY_TO (for example support@oppvault.app); falls back to hello@oppvault.app. */
 export const replyToAddress = () => process.env.RESEND_REPLY_TO?.trim() || 'hello@oppvault.app';
 
+/** One transactional email to one person (used for deadline reminders). Throws with a readable message on failure. */
+export async function sendOne(input: { to: string; subject: string; html: string; text: string; unsubscribeUrl?: string }): Promise<void> {
+  const from = fromAddress();
+  if (!from) throw new Error('RESEND_FROM is not set.');
+  const r = await rs('/emails', {
+    method: 'POST',
+    body: JSON.stringify({
+      from,
+      to: [input.to],
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+      reply_to: [replyToAddress()],
+      ...(input.unsubscribeUrl ? { headers: { 'List-Unsubscribe': `<${input.unsubscribeUrl}>` } } : {}),
+    }),
+  });
+  if (!r.ok) throw new Error(r.error || 'Resend could not send the email.');
+}
+
 export const notifyAddress = () => process.env.ADMIN_NOTIFY_EMAIL?.trim() || 'hello@oppvault.app';
 
 /**
