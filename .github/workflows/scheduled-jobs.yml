@@ -1,0 +1,23 @@
+# Runs the nightly and weekly jobs from GitHub (free) when the site is hosted somewhere without cron jobs.
+# Needs one repository secret: CRON_SECRET (same value as on the host). Settings, Secrets and variables, Actions.
+name: Scheduled jobs
+on:
+  schedule:
+    - cron: '0 2 * * *'   # every night: clean-up, reminders, link check
+    - cron: '0 6 * * 1'   # Mondays: weekly closing-soon email
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nightly job
+        if: github.event.schedule == '0 2 * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 100 -H "Authorization: Bearer $CRON_SECRET" https://www.oppvault.app/api/cron/daily
+      - name: Weekly digest
+        if: github.event.schedule == '0 6 * * 1'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 100 -H "Authorization: Bearer $CRON_SECRET" https://www.oppvault.app/api/cron/weekly-digest
