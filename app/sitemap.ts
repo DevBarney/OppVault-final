@@ -23,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: MetadataRoute.Sitemap = [
     { url: `${SITE_URL}/` },
     { url: `${SITE_URL}/about` },
+    { url: `${SITE_URL}/library` },
     { url: `${SITE_URL}/blog` },
     { url: `${SITE_URL}/privacy` },
     { url: `${SITE_URL}/terms` },

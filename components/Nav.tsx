@@ -13,6 +13,7 @@ import './nav-search.css';
 
 // Desktop navigation: the seven kinds of opportunity live in the "Opportunities" menu, the rest are plain links.
 const LINKS = [
+  { href: '/library', label: 'Library' },
   { href: '/blog', label: 'Blog' },
   { href: '/reviews', label: 'Reviews' },
   { href: '/about', label: 'About' },
