@@ -19,6 +19,8 @@ export const ORGANIZATION = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
   name: 'OppVault',
+  // Spellings people type, so "oppvault" is read as this brand and not corrected to a similar word.
+  alternateName: ['OppVault.app', 'Opp Vault', 'Opportunity Vault'],
   url: SITE_URL,
   logo: `${SITE_URL}/icon.png`,
   // The official profiles, so search engines tie them to this one brand.
@@ -29,6 +31,7 @@ export const WEBSITE = {
   '@context': 'https://schema.org',
   '@type': 'WebSite',
   name: 'OppVault',
+  alternateName: ['OppVault.app', 'Opp Vault'],
   url: SITE_URL,
   potentialAction: {
     '@type': 'SearchAction',
