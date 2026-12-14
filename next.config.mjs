@@ -31,6 +31,11 @@ const nextConfig = {
   outputFileTracingIncludes: { '/[category]/[slug]/opengraph-image': ['./lib/og/**'] },
   // Smaller pictures for browsers that support AVIF, WebP for the rest.
   images: { formats: ['image/avif', 'image/webp'] },
+  // One address per page: oppvault.app (no www) permanently forwards to www.oppvault.app, so Google
+  // counts every link and visit toward a single address instead of splitting them.
+  async redirects() {
+    return [{ source: '/:path*', has: [{ type: 'host', value: 'oppvault.app' }], destination: 'https://www.oppvault.app/:path*', permanent: true }];
+  },
   async headers() {
     return [
       // Brand images in /public never change name, so let browsers and the CDN keep them for a day
