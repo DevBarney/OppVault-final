@@ -16,7 +16,7 @@ import { ArrowIcon, ClockIcon, ExternalIcon, PinIcon } from '../../../components
 import Prose from '../../../components/Prose';
 import { getCategory } from '../../../lib/categories';
 import { APPLIED_MIN_PUBLIC, getAppliedCount, getOpportunities, getOpportunity } from '../../../lib/data';
-import { formatDate, daysUntil } from '../../../lib/dates';
+import { formatDate, daysUntil, isClosed } from '../../../lib/dates';
 import '../events.css';
 
 type Props = { params: Promise<{ slug: string }> };
@@ -24,7 +24,7 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = await getOpportunity('events', slug);
-  if (!item) return {};
+  if (!item || isClosed(item.deadline)) return {};
   return withSocial({
     title: item.title,
     description: item.summary,
@@ -38,7 +38,7 @@ export default async function EventPage({ params }: Props) {
   const cat = getCategory('events');
   if (!cat) notFound();
   const [item, { items: related }, appliedCount] = await Promise.all([getOpportunity('events', slug), getOpportunities({ category: 'events', limit: 4 }), getAppliedCount('events', slug)]);
-  if (!item) notFound();
+  if (!item || isClosed(item.deadline)) notFound();
 
   const t = eventTiming(item.deadline);
   const venue = venueKind(item.location);

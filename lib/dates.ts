@@ -12,6 +12,12 @@ export function daysUntil(iso: string | null): number | null {
   return Math.round((t - startOfToday()) / DAY);
 }
 
+/** True once the closing date has passed. Rolling listings (no date) never close. Such listings are treated as gone. */
+export function isClosed(iso: string | null): boolean {
+  const d = daysUntil(iso);
+  return d !== null && d < 0;
+}
+
 export function formatDate(iso: string | null): string {
   if (!iso) return 'Rolling';
   const t = Date.parse(`${iso}T00:00:00Z`);

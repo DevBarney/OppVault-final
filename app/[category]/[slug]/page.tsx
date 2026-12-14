@@ -14,7 +14,7 @@ import Prose from '../../../components/Prose';
 import { ArrowIcon, ClockIcon, ExternalIcon, PinIcon } from '../../../components/Icons';
 import { getCategory, isCategorySlug } from '../../../lib/categories';
 import { APPLIED_MIN_PUBLIC, getAppliedCount, getOpportunities, getOpportunity } from '../../../lib/data';
-import { formatDate, urgency, daysUntil } from '../../../lib/dates';
+import { formatDate, urgency, daysUntil, isClosed } from '../../../lib/dates';
 
 type Props = { params: Promise<{ category: string; slug: string }> };
 
@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category, slug } = await params;
   if (!isCategorySlug(category)) return {};
   const item = await getOpportunity(category, slug);
-  if (!item) return {};
+  if (!item || isClosed(item.deadline)) return {};
   return withSocial({
     title: item.title,
     description: item.summary,
@@ -37,7 +37,7 @@ export default async function OpportunityPage({ params }: Props) {
   if (!cat || !isCategorySlug(category)) notFound();
   // Fetch the listing and the related ones at the same time, not one after the other.
   const [item, { items: related }, appliedCount] = await Promise.all([getOpportunity(category, slug), getOpportunities({ category, limit: 4 }), getAppliedCount(category, slug)]);
-  if (!item) notFound();
+  if (!item || isClosed(item.deadline)) notFound();
 
   const u = urgency(item.deadline);
   const more = related.filter((r) => r.id !== item.id).slice(0, 3);

@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Callout from '../../../components/Callout';
 import AppliedButton from '../../../components/account/AppliedButton';
 import SaveButton from '../../../components/account/SaveButton';
-import { daysUntil } from '../../../lib/dates';
+import { daysUntil, isClosed } from '../../../lib/dates';
 import ShareActions from '../../../components/ShareActions';
 import JsonLd, { breadcrumbs } from '../../../components/JsonLd';
 import { SITE_URL } from '../../../lib/config';
@@ -24,7 +24,7 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = await getOpportunity('student-offers', slug);
-  if (!item) return {};
+  if (!item || isClosed(item.deadline)) return {};
   return withSocial({
     title: item.title,
     description: item.summary,
@@ -42,7 +42,7 @@ export default async function StudentOfferPage({ params }: Props) {
     getOpportunities({ category: 'student-offers', limit: 4 }),
     getAppliedCount('student-offers', slug),
   ]);
-  if (!item) notFound();
+  if (!item || isClosed(item.deadline)) notFound();
 
   const t = offerTiming(item.deadline);
   const verify = steps(item.how_to_apply);

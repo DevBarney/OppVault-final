@@ -11,7 +11,7 @@ const MAX_PAGES = 40; // a sitemap can hold 50,000 addresses, so this is a safet
 async function allListings(): Promise<Opportunity[]> {
   const all: Opportunity[] = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const { items } = await getOpportunities({ limit: PAGE, offset: page * PAGE, hideClosed: false });
+    const { items } = await getOpportunities({ limit: PAGE, offset: page * PAGE });
     all.push(...items);
     if (items.length < PAGE) break;
   }
@@ -32,7 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/support` },
     ...CATEGORIES.map((c) => ({ url: `${SITE_URL}/${c.slug}` })),
   ];
-  // Sample listings are never put in the sitemap.
+  // Sample listings and closed listings are never put in the sitemap.
   if (usingSupabase) {
     const items = await allListings();
     pages.push(
