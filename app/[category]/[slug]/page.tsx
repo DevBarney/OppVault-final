@@ -156,7 +156,7 @@ export default async function OpportunityPage({ params }: Props) {
               )}
               {!item.is_sample ? <SaveButton category={item.category} slug={item.slug} title={item.title} variant="full" /> : null}
               {!item.is_sample ? <AppliedButton category={item.category} slug={item.slug} baseCount={appliedCount} minPublic={APPLIED_MIN_PUBLIC} /> : null}
-              <ShareActions category={item.category} slug={item.slug} title={item.title} url={`${SITE_URL}/${item.category}/${item.slug}`} hasDate={(daysUntil(item.deadline) ?? -1) >= 0} summary={item.summary} deadline={item.deadline} funding={item.funding} />
+              <ShareActions category={item.category} slug={item.slug} title={item.title} url={`${SITE_URL}/${item.category}/${item.slug}`} hasDate={(daysUntil(item.deadline) ?? -1) >= 0} summary={item.summary} deadline={item.deadline} funding={item.funding} coupon={item.coupon_code} />
             </div>
           </aside>
         </div>
