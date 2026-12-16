@@ -246,7 +246,7 @@ export function checkOpportunities(text: string, kind: Kind): Checked<Opportunit
     if (imageRaw && !image) problems.push('image/thumbnail must be a full https:// web address');
 
     const description = clean(cells.description, 6000);
-    let summary = get('summary', 400);
+    let summary = get('summary', 400).replace(/\s*\[(?:…|\.{3}|&hellip;|&#8230;)\]/g, '...');
     if (!summary && description) summary = description.replace(/\s+/g, ' ').slice(0, 200);
 
     const deadline = parseDate(get('deadline', 40));

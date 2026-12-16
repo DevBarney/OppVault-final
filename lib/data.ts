@@ -218,9 +218,15 @@ export async function getOpportunities(filters: Filters = {}): Promise<Page<Oppo
   return { items: rows.map(normaliseOpportunity), total };
 }
 
+/** Feeds often end a summary with "[...]" where they cut it short. Show a plain ellipsis instead of the bracket marker. */
+export function tidySummary(s: string): string {
+  return (s ?? '').replace(/\s*\[(?:…|\.{3}|&hellip;|&#8230;)\]/g, '...');
+}
+
 function normaliseOpportunity(o: Opportunity): Opportunity {
   return {
     ...o,
+    summary: tidySummary(o.summary),
     eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
     benefits: Array.isArray(o.benefits) ? o.benefits : [],
     description: o.description ?? '',
