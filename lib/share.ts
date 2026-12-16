@@ -28,7 +28,9 @@ const plain = (s: string) => s.replace(/\*/g, '').replace(/\s+/g, ' ').trim();
  */
 export function whatsappMessage(o: { category: string; title: string; summary: string; deadline: string | null; upcoming: boolean; url: string; funding?: string | null; coupon?: string | null }): string {
   const title = plain(o.title).replace(/[:\s]+$/, '');
-  const summary = plain(o.summary);
+  // Some imported listings have a whole description in the summary; keep the share to a short, clean teaser.
+  const full = plain(o.summary);
+  const summary = full.length <= 220 ? full : `${full.slice(0, 220).replace(/\s+\S*$/, '').replace(/[,;:.\s]+$/, '')}...`;
   // A free course is the whole point of the share, so it leads the message and cannot be missed.
   const cost = (o.funding ?? '').trim().toLowerCase();
   const code = plain(o.coupon ?? '');
