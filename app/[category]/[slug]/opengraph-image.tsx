@@ -50,7 +50,8 @@ export default async function Image({ params }: { params: Promise<{ category: st
   const provider = item?.provider ? cut(item.provider, 60) : '';
   const facts = [item?.funding, item?.location].filter((x): x is string => Boolean(x && x.trim())).map((x) => cut(x, 28));
   const chip = item ? dateChip(item.deadline, cat?.dateLabel ?? 'Deadline') : '';
-  const isFree = category === 'courses' && (item?.funding ?? '').trim().toLowerCase() === 'free';
+  const hasCoupon = category === 'courses' && Boolean(item?.coupon_code && item.coupon_code.trim());
+  const isFree = hasCoupon || (category === 'courses' && (item?.funding ?? '').trim().toLowerCase() === 'free');
   const closed = item ? (daysUntil(item.deadline) ?? 1) < 0 : false;
 
   return new ImageResponse(
@@ -76,7 +77,7 @@ export default async function Image({ params }: { params: Promise<{ category: st
             <div style={{ display: 'flex', fontSize: 34, fontWeight: 700, marginLeft: 16, letterSpacing: -0.5 }}>OppVault</div>
           </div>
           <div style={{ display: 'flex', fontSize: isFree ? 34 : 24, fontWeight: 700, color: NAVY, backgroundColor: GOLD, padding: isFree ? '12px 34px' : '10px 26px', borderRadius: 999 }}>
-            {isFree ? 'FREE COURSE' : cat?.singular ? cat.singular.charAt(0).toUpperCase() + cat.singular.slice(1) : 'Opportunity'}
+            {hasCoupon ? 'FREE WITH COUPON' : isFree ? 'FREE COURSE' : cat?.singular ? cat.singular.charAt(0).toUpperCase() + cat.singular.slice(1) : 'Opportunity'}
           </div>
         </div>
 

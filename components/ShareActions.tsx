@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { whatsappMessage } from '../lib/share';
 
 /** "Add to calendar" (only when there is an upcoming date), "Share on WhatsApp" and "Copy link". */
-export default function ShareActions({ category, slug, title, summary, deadline, url: officialUrl, hasDate, funding }: { category: string; slug: string; title: string; summary: string; deadline: string | null; url: string; hasDate: boolean; funding?: string | null }) {
+export default function ShareActions({ category, slug, title, summary, deadline, url: officialUrl, hasDate, funding, coupon }: { category: string; slug: string; title: string; summary: string; deadline: string | null; url: string; hasDate: boolean; funding?: string | null; coupon?: string | null }) {
   const [copied, setCopied] = useState(false);
   // Share the address the page is open on, so a link copied from a preview opens that same preview.
   // On the live site this is the official address, so nothing changes there.
@@ -16,7 +16,7 @@ export default function ShareActions({ category, slug, title, summary, deadline,
       setUrl(officialUrl);
     }
   }, [category, slug, officialUrl]);
-  const text = whatsappMessage({ category, title, summary, deadline, upcoming: hasDate, url, funding });
+  const text = whatsappMessage({ category, title, summary, deadline, upcoming: hasDate, url, funding, coupon });
 
   async function copy() {
     try {
