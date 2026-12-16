@@ -8,6 +8,7 @@
 // only rows with published = true can be read.
 
 import type { Opportunity, Post, Review } from './types';
+import { tidyText } from './cleanText';
 import type { CategorySlug } from './categories';
 import { SEED_OPPORTUNITIES, SEED_POSTS } from './seed/index';
 import { daysUntil } from './dates';
@@ -218,19 +219,14 @@ export async function getOpportunities(filters: Filters = {}): Promise<Page<Oppo
   return { items: rows.map(normaliseOpportunity), total };
 }
 
-/** Feeds often end a summary with "[...]" where they cut it short. Show a plain ellipsis instead of the bracket marker. */
-export function tidySummary(s: string): string {
-  return (s ?? '').replace(/\s*\[(?:…|\.{3}|&hellip;|&#8230;)\]/g, '...');
-}
-
 function normaliseOpportunity(o: Opportunity): Opportunity {
   return {
     ...o,
-    summary: tidySummary(o.summary),
+    summary: tidyText(o.summary),
     eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
     benefits: Array.isArray(o.benefits) ? o.benefits : [],
-    description: o.description ?? '',
-    how_to_apply: o.how_to_apply ?? '',
+    description: tidyText(o.description ?? ''),
+    how_to_apply: tidyText(o.how_to_apply ?? ''),
     image_url: o.image_url ?? null,
     coupon_code: o.coupon_code ?? null,
     topic: o.topic ?? null,
