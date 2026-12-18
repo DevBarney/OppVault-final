@@ -9,6 +9,7 @@ import SaveButton from '../../../components/account/SaveButton';
 import ShareActions from '../../../components/ShareActions';
 import JsonLd, { breadcrumbs, listingSchema } from '../../../components/JsonLd';
 import { SITE_URL } from '../../../lib/config';
+import { displayFunding } from '../../../lib/funding';
 import OpportunityCard from '../../../components/OpportunityCard';
 import Prose from '../../../components/Prose';
 import { ArrowIcon, ClockIcon, ExternalIcon, PinIcon } from '../../../components/Icons';
@@ -125,7 +126,7 @@ export default async function OpportunityPage({ params }: Props) {
                 </div>
                 <div>
                   <dt>{cat.fundingLabel}</dt>
-                  <dd>{item.funding || 'See official source'}</dd>
+                  <dd>{displayFunding(item) || 'See official source'}</dd>
                 </div>
                 <div>
                   <dt>Level</dt>
