@@ -78,7 +78,7 @@ export default async function Image({ params }: { params: Promise<{ category: st
             <div style={{ display: 'flex', fontSize: 34, fontWeight: 700, marginLeft: 16, letterSpacing: -0.5 }}>OppVault</div>
           </div>
           <div style={{ display: 'flex', fontSize: isFree ? 34 : 24, fontWeight: 700, color: NAVY, backgroundColor: GOLD, padding: isFree ? '12px 34px' : '10px 26px', borderRadius: 999 }}>
-            {hasCoupon ? 'FREE WITH COUPON' : freeForNow ? 'FREE FOR NOW' : isFree ? 'FREE COURSE' : cat?.singular ? cat.singular.charAt(0).toUpperCase() + cat.singular.slice(1) : 'Opportunity'}
+            {hasCoupon ? 'FREE WITH COUPON' : freeForNow ? 'FREE OFFER' : isFree ? 'FREE COURSE' : cat?.singular ? cat.singular.charAt(0).toUpperCase() + cat.singular.slice(1) : 'Opportunity'}
           </div>
         </div>
 

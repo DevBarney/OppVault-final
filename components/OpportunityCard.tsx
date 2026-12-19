@@ -1,5 +1,6 @@
 import { APPLIED_MIN_PUBLIC } from '../lib/data';
 import Link from 'next/link';
+import { displayFunding } from '../lib/funding';
 import SaveButton from './account/SaveButton';
 import CardApplied from './account/CardApplied';
 import DeadlineRing from './DeadlineRing';
@@ -61,7 +62,7 @@ export default function OpportunityCard({
             {item.location}
           </li>
           <li>{item.level}</li>
-          {item.funding ? <li>{item.funding}</li> : null}
+          {item.funding ? <li>{displayFunding(item)}</li> : null}
         </ul>
         <div className="card__foot">
           <span className={`urgency urgency--${u.tone}`}>
