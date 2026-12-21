@@ -16,18 +16,15 @@ export function stripPromo(s: string): string {
 /** Websites and newsletters that list opportunities. Listings should point to the official source, not to these. */
 const SOURCE_NAMES = [
   'Opportunity Desk',
-  'Opportunities for Youth',
-  'Opportunities for Africans',
+  'Opportunities for Youth \\(OFY\\)',
   'Scholarship Region',
   'Scholarship Positions',
   'Scholars4Dev',
   'ScholarshipPortal',
   'After School Africa',
-  'Youth Opportunities',
-  'YouthOp',
 ];
 
-const SOURCE_RE = new RegExp(`(^|[.!?]\\s+)?(?:the\\s+)?(?:${SOURCE_NAMES.join('|')})(?:\\s*\\([A-Z]{2,6}\\))?(?:\\s+listing)?`, 'gi');
+const SOURCE_RE = new RegExp(`(^|[.!?]\\s+)?(?:the\\s+)?(?:${SOURCE_NAMES.join('|')})(?:\\s+listing)?`, 'g');
 
 /**
  * Takes the names of the sites a listing was found on out of its text, so readers are pointed to the official page only.
