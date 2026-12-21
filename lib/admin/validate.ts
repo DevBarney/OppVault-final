@@ -1,7 +1,7 @@
 // Turns CSV rows into rows the database accepts, and explains every problem in plain words.
 
 import type { CategorySlug } from '../categories';
-import { stripPromo, tidySummary, tidyText } from '../cleanText';
+import { tidyText } from '../cleanText';
 import { CATEGORIES } from '../categories';
 import { parseCsv } from './csv';
 import { type Kind, parseCategory } from './kinds';
@@ -246,7 +246,7 @@ export function checkOpportunities(text: string, kind: Kind): Checked<Opportunit
     const image = imageRaw ? httpsUrl(imageRaw) : null;
     if (imageRaw && !image) problems.push('image/thumbnail must be a full https:// web address');
 
-    const description = stripPromo(tidySummary(clean(cells.description, 6000)));
+    const description = tidyText(clean(cells.description, 6000));
     let summary = tidyText(get('summary', 400));
     if (!summary && description) summary = description.replace(/\s+/g, ' ').slice(0, 200);
 

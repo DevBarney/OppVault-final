@@ -2347,6 +2347,9 @@ a.pager__btn:hover { border-color: var(--royal); background: var(--pale); }
 .prose-body ul { margin: 0 0 1.2em; padding-left: 1.3em; list-style: disc; }
 .prose-body li { margin-bottom: 0.4em; padding-left: 0.2em; }
 .prose-body a { color: var(--royal); text-underline-offset: 3px; }
+.prose-body h3 { margin: 1.5em 0 0.4em; color: var(--navy); font-size: 1.2rem; font-weight: 500; line-height: 1.35; }
+.prose-body .prose-facts { list-style: none; padding-left: 0; }
+.prose-body .prose-facts strong { color: var(--navy); font-weight: 500; }
 .article { max-width: 46rem; }
 .article__by { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9375rem; }
 
