@@ -68,16 +68,24 @@ function udemySlugIn(c: Coupon): string | null {
   return null;
 }
 
-/** Opens one coupon page and finds the Udemy course it points to. */
-async function udemySlugFromPage(id: string): Promise<string | null> {
+const decode = (t: string): string =>
+  t.replace(/&amp;/g, '&').replace(/&#8211;|&#8212;/g, '-').replace(/&#8217;|&#8216;/g, "'").replace(/&#8220;|&#8221;|&quot;/g, '"').replace(/&#038;/g, '&').replace(/&#\d+;/g, ' ').replace(/&[a-z]+;/g, ' ');
+
+/**
+ * Courson's own "Claim coupon" button goes through a page its robots.txt asks bots to leave alone, and the coupon page itself
+ * has no Udemy course address. So the address is looked up in StudyBullet's public post list (robots.txt allows it) by exact
+ * course title, and the coupon code from Courson is added to it. A title that does not match exactly is left for a person.
+ */
+async function udemySlugFromStudyBullet(title: string): Promise<string | null> {
   try {
-    const res = await fetch(`https://courson.xyz/coupon/${encodeURIComponent(id)}`, {
-      headers: { 'user-agent': 'OppVaultBot/1.0', accept: 'text/html' },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
-    });
+    const url = `https://studybullet.com/wp-json/wp/v2/posts?search=${encodeURIComponent(title.slice(0, 120))}&per_page=6&_fields=title,content`;
+    const res = await fetch(url, { headers: { 'user-agent': 'OppVaultBot/1.0', accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
-    const m = (await res.text()).match(UDEMY);
+    const posts = (await res.json()) as { title?: { rendered?: string }; content?: { rendered?: string } }[];
+    const want = normTitle(title);
+    const hits = posts.filter((p) => normTitle(decode(p.title?.rendered ?? '')) === want);
+    if (hits.length !== 1) return null;
+    const m = (hits[0].content?.rendered ?? '').match(UDEMY);
     return m ? m[1] : null;
   } catch {
     return null;
@@ -255,13 +263,13 @@ async function saveCandidates(list: Record<string, unknown>[], report: CoursonRe
         if (r.ok) report.candidates.refreshed++;
       }
     }
-    // a few per night: open the coupon page and read which Udemy course it is
+    // a few per night: find which Udemy course it is, by its exact title
     const started = Date.now();
-    const need = await call('course_candidates?select=courson_id,coupon_code&udemy_url=is.null&status=eq.new&order=first_seen_at.desc&limit=25', { headers: headers() });
+    const need = await call('course_candidates?select=courson_id,title,coupon_code&udemy_url=is.null&status=eq.new&order=first_seen_at.desc&limit=25', { headers: headers() });
     if (need.ok && Array.isArray(need.body)) {
-      for (const n of need.body as { courson_id: string; coupon_code: string | null }[]) {
+      for (const n of need.body as { courson_id: string; title: string; coupon_code: string | null }[]) {
         if (Date.now() - started > budgetMs) break;
-        const slug = await udemySlugFromPage(n.courson_id);
+        const slug = await udemySlugFromStudyBullet(n.title);
         if (slug) {
           const r = await call(`course_candidates?courson_id=eq.${encodeURIComponent(n.courson_id)}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ udemy_url: udemyLink(slug, n.coupon_code) }) });
           if (r.ok) report.candidates.urlsResolved++;
