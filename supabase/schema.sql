@@ -737,3 +737,54 @@ $$;
 
 revoke all on function public.reminder_due(int, int), public.reminder_count(int), public.reminder_claim(uuid, jsonb), public.reminder_release(uuid, jsonb), public.reminder_opt_out(uuid) from public, anon, authenticated;
 grant execute on function public.reminder_due(int, int), public.reminder_count(int), public.reminder_claim(uuid, jsonb), public.reminder_release(uuid, jsonb), public.reminder_opt_out(uuid) to service_role;
+
+
+-- Course numbers (rating, reviews, learners, coupon uses left). Numbers only, never source wording.
+create table if not exists public.course_stats (
+  slug text primary key,
+  courson_id text,
+  rating numeric(3,2),
+  review_count integer,
+  learner_count integer,
+  uses_remaining integer,
+  last_seen_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+alter table public.course_stats enable row level security;
+
+create or replace function public.course_stats_public()
+returns table(slug text, rating numeric, review_count integer, learner_count integer, uses_remaining integer, last_seen_at timestamptz)
+language sql stable security definer set search_path to 'public'
+as $$
+  select cs.slug, cs.rating, cs.review_count, cs.learner_count, cs.uses_remaining, cs.last_seen_at
+  from public.course_stats cs
+  where cs.rating is not null or cs.last_seen_at is not null;
+$$;
+revoke all on function public.course_stats_public() from public;
+grant execute on function public.course_stats_public() to anon, authenticated, service_role;
+
+
+-- Hidden holding area for newly seen live coupons. Raw source wording is only material to rewrite from; never shown on the site.
+create table if not exists public.course_candidates (
+  courson_id text primary key,
+  title text not null,
+  coupon_code text,
+  discount_percent integer,
+  uses_remaining integer,
+  rating numeric(3,2),
+  review_count integer,
+  learner_count integer,
+  hours text,
+  topic text,
+  subtopic text,
+  has_certificate boolean,
+  image_url text,
+  raw_headline text,
+  raw_description text,
+  udemy_url text,
+  status text not null default 'new' check (status in ('new','published','skipped')),
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+alter table public.course_candidates enable row level security;
+create index if not exists course_candidates_status_idx on public.course_candidates (status, last_seen_at desc);

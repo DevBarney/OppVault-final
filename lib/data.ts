@@ -12,7 +12,7 @@ import { tidyText } from './cleanText';
 import type { CategorySlug } from './categories';
 import { SEED_OPPORTUNITIES, SEED_POSTS } from './seed/index';
 import { daysUntil } from './dates';
-import { NO_ACTIVITY, rankScore, searchTier, type Engagement } from './ranking';
+import { NO_ACTIVITY, qualityScore, rankScore, searchTier, type Engagement } from './ranking';
 
 const URL_BASE = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
@@ -87,7 +87,7 @@ export type Filters = {
   location?: string;
   topic?: string;
   /** 'popular' ranks by what other visitors do (applied, saved, clicks) plus how close the deadline is; see lib/ranking.ts */
-  sort?: 'closing' | 'popular';
+  sort?: 'closing' | 'popular' | 'top';
   /** hide listings whose deadline has passed (default true) */
   hideClosed?: boolean;
   featuredOnly?: boolean;
@@ -160,6 +160,40 @@ export async function hasEnoughActivity(category: CategorySlug): Promise<boolean
   return false;
 }
 
+export type CourseStat = { rating: number | null; review_count: number | null; learner_count: number | null; uses_remaining: number | null; last_seen_at: string | null };
+
+/** Rating, review and learner numbers per course slug. Empty when unknown or the database is not set up. */
+export async function getCourseStats(): Promise<Map<string, CourseStat>> {
+  const map = new Map<string, CourseStat>();
+  if (!URL_BASE || !ANON_KEY) return map;
+  try {
+    const res = await fetch(`${URL_BASE}/rest/v1/rpc/course_stats_public`, {
+      method: 'POST',
+      headers: { apikey: ANON_KEY, 'content-type': 'application/json', ...(ANON_KEY.startsWith('eyJ') ? { authorization: `Bearer ${ANON_KEY}` } : {}), accept: 'application/json' },
+      body: '{}',
+      next: { revalidate: REVALIDATE_SECONDS },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return map;
+    const rows = (await res.json()) as ({ slug: string } & CourseStat)[];
+    for (const r of rows) map.set(r.slug, { rating: r.rating === null ? null : Number(r.rating), review_count: r.review_count, learner_count: r.learner_count, uses_remaining: r.uses_remaining, last_seen_at: r.last_seen_at });
+  } catch {
+    /* no numbers: courses simply follow the normal order */
+  }
+  return map;
+}
+
+const STALE_AFTER_MS = 4 * 24 * 3600 * 1000;
+
+/** Adds the numbers to a course. A course that was on the coupon list before but has not been seen for a few nights is flagged. */
+export function withStats<T extends Opportunity>(o: T, stats: Map<string, CourseStat>): T {
+  if (o.category !== 'courses') return o;
+  const st = stats.get(o.slug);
+  if (!st) return o;
+  const seen = st.last_seen_at ? Date.parse(st.last_seen_at) : NaN;
+  return { ...o, rating: st.rating, review_count: st.review_count, learner_count: st.learner_count, coupon_stale: Number.isFinite(seen) && Date.now() - seen > STALE_AFTER_MS };
+}
+
 /** Highest score first (engagement plus deadline urgency); equal scores follow closing-date order. */
 function byPopularity(map: Map<string, Activity>) {
   const score = (o: Opportunity) => rankScore(map.get(`${o.category}/${o.slug}`) ?? NO_ACTIVITY, daysUntil(o.deadline));
@@ -171,18 +205,27 @@ export async function getOpportunities(filters: Filters = {}): Promise<Page<Oppo
   const offset = filters.offset ?? 0;
 
   const searchWords = cleanSearch(filters.q).toLowerCase().split(' ').filter(Boolean).slice(0, 5);
-  if (!filters.raw && (filters.sort === 'popular' || searchWords.length > 0)) {
+  if (!filters.raw && (filters.sort === 'popular' || filters.sort === 'top' || searchWords.length > 0)) {
     // Ranking needs every matching row, so load them (capped) and sort here, then cut the page.
     const { sort: _sort, limit: _l, offset: _o, ...rest } = filters;
     void _sort; void _l; void _o;
-    const [{ items: all, total }, activity] = await Promise.all([
+    const [{ items: all, total }, activity, stats] = await Promise.all([
       getOpportunities({ ...rest, raw: true, limit: 1000, offset: 0 }),
       getActivity(filters.category),
+      filters.category === 'courses' ? getCourseStats() : Promise.resolve(new Map<string, CourseStat>()),
     ]);
+    const popular = byPopularity(activity);
+    // "Top rated": courses with numbers first (best score first), the rest after them in the usual order.
+    const quality = (o: Opportunity): number => {
+      const st = stats.get(o.slug);
+      return st ? qualityScore(st.rating, st.review_count, st.learner_count) : -1;
+    };
+    const topRated = (a: Opportunity, b: Opportunity): number => quality(b) - quality(a) || popular(a, b);
+    const order = filters.sort === 'top' ? topRated : popular;
     // With a search: title matches come first. Inside each group, the chosen order applies (closing date, or popular).
-    const within = filters.sort === 'closing' ? sortByDeadline : byPopularity(activity);
+    const within = filters.sort === 'closing' ? sortByDeadline : order;
     const byTitle = (a: Opportunity, b: Opportunity): number => searchTier(b, searchWords) - searchTier(a, searchWords) || within(a, b);
-    const ranked = [...all].sort(searchWords.length > 0 ? byTitle : byPopularity(activity)).map((o) => ({ ...o, applied_count: activity.get(`${o.category}/${o.slug}`)?.applied ?? 0 }));
+    const ranked = [...all].sort(searchWords.length > 0 ? byTitle : order).map((o) => withStats({ ...o, applied_count: activity.get(`${o.category}/${o.slug}`)?.applied ?? 0 }, stats));
     return { items: ranked.slice(offset, offset + limit), total };
   }
 
@@ -246,7 +289,9 @@ export async function getOpportunity(category: CategorySlug, slug: string): Prom
     slug: `eq.${slug.replace(/[^a-z0-9-]/gi, '')}`,
     limit: '1',
   });
-  return rows[0] ? normaliseOpportunity(rows[0]) : null;
+  if (!rows[0]) return null;
+  const item = normaliseOpportunity(rows[0]);
+  return category === 'courses' ? withStats(item, await getCourseStats()) : item;
 }
 
 /** Distinct values used to build the filter drop-downs for a category. */

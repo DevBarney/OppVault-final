@@ -2347,6 +2347,10 @@ a.pager__btn:hover { border-color: var(--royal); background: var(--pale); }
 .prose-body ul { margin: 0 0 1.2em; padding-left: 1.3em; list-style: disc; }
 .prose-body li { margin-bottom: 0.4em; padding-left: 0.2em; }
 .prose-body a { color: var(--royal); text-underline-offset: 3px; }
+.card__rating { margin: 0.5rem 0 0; font-size: 0.9rem; font-weight: 500; color: var(--navy); }
+.card__stars { color: #e6a100; }
+.card__learners { color: var(--muted, #5b6490); font-weight: 400; }
+.facts__stale { margin: 0.75rem 0 0; font-size: 0.9rem; color: var(--muted, #5b6490); }
 .prose-body h3 { margin: 1.5em 0 0.4em; color: var(--navy); font-size: 1.2rem; font-weight: 500; line-height: 1.35; }
 .prose-body .prose-facts { list-style: none; padding-left: 0; }
 .prose-body .prose-facts strong { color: var(--navy); font-weight: 500; }

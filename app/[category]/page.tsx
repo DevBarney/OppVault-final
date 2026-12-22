@@ -35,8 +35,10 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const sp = await searchParams;
   const values = { q: one(sp.q)?.slice(0, 60), funding: one(sp.funding), level: one(sp.level), location: one(sp.location) };
   // Popular (what others click, save and apply to, plus how soon it closes) is the default; 'closing' is plain deadline order.
-  const sort = one(sp.sort) === 'closing' ? ('closing' as const) : ('popular' as const);
-  const shownSort = sort === 'closing' ? sort : undefined;
+  // Courses have no deadlines, so their default is "Top rated" (rating and learners); the other choice is what visitors do on OppVault.
+  const isCourses = cat.slug === 'courses';
+  const sort = isCourses ? (one(sp.sort) === 'popular' ? ('popular' as const) : ('top' as const)) : one(sp.sort) === 'closing' ? ('closing' as const) : ('popular' as const);
+  const shownSort = sort === 'closing' || (isCourses && sort === 'popular') ? sort : undefined;
   const perPage = pageSize(one(sp.per));
   const per = pageSizeParam(perPage);
   const page = Math.max(1, Math.min(200, Number.parseInt(one(sp.page) ?? '1', 10) || 1));

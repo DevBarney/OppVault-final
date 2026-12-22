@@ -53,3 +53,17 @@ export function searchTier(o: { title: string; provider: string }, words: string
   if (words.some((w) => title.includes(w) || provider.includes(w))) return 1;
   return 0;
 }
+
+// ---- Courses: "Top rated" ----
+// A 5.0 from 12 reviews should not beat a 4.6 from 20,000. So the rating is pulled toward a typical course (4.3) in
+// proportion to how few reviews it has, then multiplied by a slow-growing learner factor so big, well-liked courses lead.
+
+const PRIOR_RATING = 4.3;
+const PRIOR_WEIGHT = 50; // reviews' worth of doubt
+
+export function qualityScore(rating: number | null | undefined, reviews: number | null | undefined, learners: number | null | undefined): number {
+  if (!rating || rating <= 0) return -1;
+  const v = Math.max(0, reviews ?? 0);
+  const adjusted = (rating * v + PRIOR_RATING * PRIOR_WEIGHT) / (v + PRIOR_WEIGHT);
+  return (adjusted / 5) * Math.log10(10 + Math.max(0, learners ?? 0));
+}
