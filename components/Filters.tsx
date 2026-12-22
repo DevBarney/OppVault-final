@@ -32,10 +32,17 @@ export default function Filters({ category, levels, locations, topics, fundings,
       {showSort ? (
         <label className="filters__select">
           <span className="filters__label">Sort by</span>
-          <select name="sort" defaultValue={values.sort === 'closing' ? 'closing' : ''}>
-            <option value="">Popular</option>
-            <option value="closing">Closing soonest</option>
-          </select>
+          {category.slug === 'courses' ? (
+            <select name="sort" defaultValue={values.sort === 'popular' ? 'popular' : ''}>
+              <option value="">Top rated</option>
+              <option value="popular">Popular on OppVault</option>
+            </select>
+          ) : (
+            <select name="sort" defaultValue={values.sort === 'closing' ? 'closing' : ''}>
+              <option value="">Popular</option>
+              <option value="closing">Closing soonest</option>
+            </select>
+          )}
         </label>
       ) : null}
       <label className="filters__select">

@@ -6,6 +6,9 @@ import { CATEGORIES } from '../categories';
 import { parseCsv } from './csv';
 import { type Kind, parseCategory } from './kinds';
 
+/** Sites that list opportunities. Their names must never appear in our wording. */
+const SOURCE_SITE_NAMES = /Opportunity Desk|Opportunities for Youth|Scholars World|Scholarship Region|Scholarships Corner|Scholar Positions|Scholarship Positions|StudyBullet|Courson|ReviceMyCv|Scholars4Dev|Scholarship ?Portal/;
+
 export const MAX_ROWS = 1000;
 export const MAX_BYTES = 1_000_000;
 
@@ -252,6 +255,10 @@ export function checkOpportunities(text: string, kind: Kind): Checked<Opportunit
 
     const deadline = parseDate(get('deadline', 40));
     if (deadline === undefined) problems.push(`deadline "${get('deadline', 40)}" is not a date. Use YYYY-MM-DD, DD/MM/YYYY or 24 February 2027 (or leave empty for rolling)`);
+
+    // House rule: no listing-site names anywhere in the wording. Only the official link may point elsewhere.
+    const named = [title, summary, description, get('eligibility', 3000), get('benefits', 3000), get('how_to_apply', 3000)].join('\n').match(SOURCE_SITE_NAMES);
+    if (named) problems.push(`the text names a listing site ("${named[0]}"). Rewrite it so only the official source is mentioned`);
 
     const featured = parseBool(get('featured', 10), false);
     if (featured === null) problems.push('featured must be yes or no');

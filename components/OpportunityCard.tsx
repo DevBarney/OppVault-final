@@ -7,6 +7,7 @@ import DeadlineRing from './DeadlineRing';
 import { ArrowIcon, CategoryIcon, ClockIcon, PinIcon } from './Icons';
 import { getCategory } from '../lib/categories';
 import { urgency } from '../lib/dates';
+import { ratingBadge } from '../lib/courseStats';
 import { eventTiming } from './events/timing';
 import { offerTiming } from './student-offers/timing';
 import type { Opportunity } from '../lib/types';
@@ -24,6 +25,7 @@ export default function OpportunityCard({
   const cat = getCategory(item.category);
   // Events happen on a date and offers end, so they are not worded as "closing".
   const u = item.category === 'events' ? eventTiming(item.deadline) : item.category === 'student-offers' ? offerTiming(item.deadline) : urgency(item.deadline);
+  const badge = item.category === 'courses' ? ratingBadge(item.rating, item.learner_count) : null;
   return (
     <article className="card">
       {item.is_sample ? null : <SaveButton category={item.category} slug={item.slug} title={item.title} variant="icon" />}
@@ -64,6 +66,13 @@ export default function OpportunityCard({
           <li>{item.level}</li>
           {item.funding ? <li>{displayFunding(item)}</li> : null}
         </ul>
+        {badge ? (
+          <p className="card__rating">
+            <span className="card__stars" aria-hidden="true">&#9733;</span> {badge.stars}
+            {badge.learners ? <span className="card__learners"> &middot; {badge.learners}</span> : null}
+            <span className="visually-hidden"> out of 5 stars{badge.learners ? `, ${badge.learners}` : ''}</span>
+          </p>
+        ) : null}
         <div className="card__foot">
           <span className={`urgency urgency--${u.tone}`}>
             <ClockIcon className="urgency__icon" />

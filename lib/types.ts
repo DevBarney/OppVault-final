@@ -21,6 +21,10 @@ export type Opportunity = {
   topic?: string | null; // student offers: what it is about, used for the topic filter
   offer_type?: 'free' | 'free_trial' | 'discount' | 'credit' | null; // student offers
   applied_count?: number; // only set when a list is sorted by most applied
+  rating?: number | null; // courses: average star rating (numbers only, from the course platform)
+  review_count?: number | null;
+  learner_count?: number | null;
+  coupon_stale?: boolean; // courses: not seen on the last few coupon checks, so the code may have ended
   featured: boolean;
   is_sample: boolean; // sample listings are shown with a "Sample" badge
   created_at: string;

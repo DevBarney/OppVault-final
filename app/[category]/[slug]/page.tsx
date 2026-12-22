@@ -140,6 +140,16 @@ export default async function OpportunityPage({ params }: Props) {
                   </dd>
                 </div>
               </dl>
+              {item.rating ? (
+                <p className="facts__coupon">
+                  <span>Rating</span>
+                  <strong>
+                    {item.rating.toFixed(1)} out of 5{item.review_count ? ` from ${item.review_count.toLocaleString('en')} reviews` : ''}
+                    {item.learner_count ? `, ${item.learner_count.toLocaleString('en')} learners` : ''}
+                  </strong>
+                </p>
+              ) : null}
+              {item.coupon_stale ? <p className="facts__stale">This coupon was not on the latest check, so it may have ended. Open the course to see today&apos;s price.</p> : null}
               {item.coupon_code ? (
                 <p className="facts__coupon">
                   <span>Coupon code</span>
