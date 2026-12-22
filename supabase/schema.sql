@@ -788,3 +788,29 @@ create table if not exists public.course_candidates (
 );
 alter table public.course_candidates enable row level security;
 create index if not exists course_candidates_status_idx on public.course_candidates (status, last_seen_at desc);
+
+-- Hidden holding area for new opportunities found at public listing sites. Raw wording is only material to rewrite from; never shown on the site.
+create table if not exists public.opp_candidates (
+  id uuid primary key default gen_random_uuid(),
+  source text not null,
+  source_id text not null,
+  category text not null,
+  title text not null,
+  org text,
+  location text,
+  deadline date,
+  deadline_note text,
+  apply_url text,
+  raw_text text,
+  posted_at timestamptz,
+  source_active boolean,
+  verify_status text not null default 'pending' check (verify_status in ('pending','live','needs_check','dead','expired')),
+  verify_note text,
+  verified_at timestamptz,
+  status text not null default 'new' check (status in ('new','published','skipped')),
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  unique (source, source_id)
+);
+alter table public.opp_candidates enable row level security;
+create index if not exists opp_candidates_status_idx on public.opp_candidates (status, verify_status, deadline);

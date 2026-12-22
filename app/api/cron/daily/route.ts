@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { archiveClosed } from '../../../../lib/admin/board';
 import { dbConfigured } from '../../../../lib/admin/db';
+import { runCollect } from '../../../../lib/admin/collect';
 import { runCoursonSync } from '../../../../lib/admin/courson';
 import { runBatch } from '../../../../lib/admin/linkcheck';
 import { runReminders } from '../../../../lib/admin/reminders';
@@ -27,8 +28,9 @@ export async function GET(request: Request): Promise<Response> {
   if (!dbConfigured()) return reply({ ok: false, error: 'The database is not connected.' }, 503);
   const hidden = await archiveClosed();
   const reminders = await runReminders().catch((err) => ({ mode: 'off', error: err instanceof Error ? err.message : 'failed' }));
-  const courson = await runCoursonSync(28000).catch((err) => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }));
-  const links = await runBatch(400, 14000);
+  const courson = await runCoursonSync(20000).catch((err) => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }));
+  const collect = await runCollect(12000).catch((err) => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }));
+  const links = await runBatch(400, 9000);
   revalidatePath('/', 'layout');
-  return reply({ ok: true, hidden, reminders, courson, links });
+  return reply({ ok: true, hidden, reminders, courson, collect, links });
 }
