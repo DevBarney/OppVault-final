@@ -68,10 +68,34 @@ function udemySlugIn(c: Coupon): string | null {
   return null;
 }
 
+/** The Udemy course number is in the picture address: .../course/750x422/6932825_f3c9_2.jpg */
+export function udemyCourseId(imageUrl: string | null | undefined): string | null {
+  const m = (imageUrl ?? '').match(/udemycdn\.com\/course\/\d+x\d+\/(\d+)_/i);
+  return m ? m[1] : null;
+}
+
+/** Udemy's public course lookup turns that number into the course's web address (a few a night, politely). */
+async function udemySlugFromCourseId(courseId: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://www.udemy.com/api-2.0/courses/${courseId}/?fields[course]=url`, {
+      headers: { 'user-agent': 'OppVaultBot/1.0', accept: 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { url?: string };
+    const m = (body.url ?? '').match(/^\/course\/([a-z0-9][a-z0-9_-]*)\/?$/i);
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 const decode = (t: string): string =>
   t.replace(/&amp;/g, '&').replace(/&#8211;|&#8212;/g, '-').replace(/&#8217;|&#8216;/g, "'").replace(/&#8220;|&#8221;|&quot;/g, '"').replace(/&#038;/g, '&').replace(/&#\d+;/g, ' ').replace(/&[a-z]+;/g, ' ');
 
 /**
+ * Order: the course number from the picture address, looked up on Udemy's public course lookup; then StudyBullet by exact title.
  * Courson's own "Claim coupon" button goes through a page its robots.txt asks bots to leave alone, and the coupon page itself
  * has no Udemy course address. So the address is looked up in StudyBullet's public post list (robots.txt allows it) by exact
  * course title, and the coupon code from Courson is added to it. A title that does not match exactly is left for a person.
@@ -265,11 +289,12 @@ async function saveCandidates(list: Record<string, unknown>[], report: CoursonRe
     }
     // a few per night: find which Udemy course it is, by its exact title
     const started = Date.now();
-    const need = await call('course_candidates?select=courson_id,title,coupon_code&udemy_url=is.null&status=eq.new&order=first_seen_at.desc&limit=25', { headers: headers() });
+    const need = await call('course_candidates?select=courson_id,title,coupon_code,image_url&udemy_url=is.null&status=eq.new&order=first_seen_at.desc&limit=25', { headers: headers() });
     if (need.ok && Array.isArray(need.body)) {
-      for (const n of need.body as { courson_id: string; title: string; coupon_code: string | null }[]) {
+      for (const n of need.body as { courson_id: string; title: string; coupon_code: string | null; image_url: string | null }[]) {
         if (Date.now() - started > budgetMs) break;
-        const slug = await udemySlugFromStudyBullet(n.title);
+        const cid = udemyCourseId(n.image_url);
+        const slug = (cid ? await udemySlugFromCourseId(cid) : null) ?? (await udemySlugFromStudyBullet(n.title));
         if (slug) {
           const r = await call(`course_candidates?courson_id=eq.${encodeURIComponent(n.courson_id)}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ udemy_url: udemyLink(slug, n.coupon_code) }) });
           if (r.ok) report.candidates.urlsResolved++;
