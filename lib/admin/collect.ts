@@ -8,6 +8,7 @@
 
 import { parseDeadline } from '../deadlineParse';
 import { call, dbConfigured, headers } from './db';
+import { normTitle } from './courson';
 import { checkUrl } from './linkcheck';
 
 const UA = 'OppVaultBot/1.0';
@@ -17,7 +18,7 @@ const FRESH_DAYS_NO_DEADLINE = 30;
 type Candidate = {
   source: 'rmcv' | 'od';
   source_id: string;
-  category: 'internships';
+  category: 'internships' | 'scholarships' | 'fellowships' | 'grants';
   title: string;
   org: string | null;
   location: string | null;
@@ -77,8 +78,20 @@ async function fromRmcv(): Promise<Candidate[]> {
 }
 
 /** Opportunity Desk: category 161 (internships). The deadline and the "apply" link are in the article. */
+const OD_CATEGORIES: { id: number; category: Candidate['category'] }[] = [
+  { id: 161, category: 'internships' },
+  { id: 6, category: 'scholarships' },
+  { id: 24, category: 'fellowships' },
+  { id: 30, category: 'grants' },
+];
+
 async function fromOd(): Promise<Candidate[]> {
-  const res = await fetch('https://opportunitydesk.org/wp-json/wp/v2/posts?categories=161&per_page=20&_fields=id,date_gmt,modified_gmt,title,content', { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const all = await Promise.all(OD_CATEGORIES.map((c) => fromOdCategory(c.id, c.category).catch(() => [])));
+  return all.flat();
+}
+
+async function fromOdCategory(catId: number, category: Candidate['category']): Promise<Candidate[]> {
+  const res = await fetch(`https://opportunitydesk.org/wp-json/wp/v2/posts?categories=${catId}&per_page=20&_fields=id,date_gmt,modified_gmt,title,content`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
   if (!res.ok) return [];
   const posts = (await res.json()) as { id: number; date_gmt?: string; modified_gmt?: string; title?: { rendered?: string }; content?: { rendered?: string } }[];
   const out: Candidate[] = [];
@@ -90,14 +103,14 @@ async function fromOd(): Promise<Candidate[]> {
     for (const a of html.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
       const anchor = plain(a[2]);
       const href = publicHttps(decode(a[1]));
-      if (href && /apply|application/i.test(anchor) && !/opportunitydesk\.org/i.test(href)) {
+      if (href && /apply|application|official (web)?(site|page|link)|more information|read more here/i.test(anchor) && !/opportunitydesk\.org/i.test(href)) {
         apply = href;
         break;
       }
     }
     const text = plain(html);
     out.push({
-      source: 'od', source_id: String(p.id), category: 'internships', title: title.slice(0, 300), org: null, location: null,
+      source: 'od', source_id: String(p.id), category, title: title.slice(0, 300), org: null, location: null,
       deadline: parseDeadline(text), apply_url: apply, raw_text: text.slice(0, 8000),
       posted_at: p.date_gmt ? `${p.date_gmt}Z` : null, source_active: null,
     });
@@ -136,7 +149,11 @@ export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
       const held = new Set(have.ok && Array.isArray(have.body) ? (have.body as { source: string; source_id: string }[]).map((r) => `${r.source}:${r.source_id}`) : []);
       const fresh = found.filter((c) => !held.has(`${c.source}:${c.source_id}`));
       if (fresh.length) {
-        const r = await call('opp_candidates?on_conflict=source,source_id', { method: 'POST', headers: headers({ prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(fresh) });
+        // anything we already list on the site is set aside, not collected twice
+        const mine = await call('opportunities?select=title&limit=6000', { headers: headers() });
+        const onSite = new Set(mine.ok && Array.isArray(mine.body) ? (mine.body as { title: string }[]).map((r) => normTitle(r.title)) : []);
+        const rows = fresh.map((c) => (onSite.has(normTitle(c.title)) ? { ...c, status: 'skipped', verify_note: 'Already on OppVault.' } : { ...c, status: 'new', verify_note: null }));
+        const r = await call('opp_candidates?on_conflict=source,source_id', { method: 'POST', headers: headers({ prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(rows) });
         if (r.ok) report.added = fresh.length;
       }
       // keep "last seen" and the site's active flag current for the ones still listed
@@ -145,7 +162,7 @@ export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
       }
     }
     // check the ones not yet checked, then re-check the oldest checks (anything unpublished must be fresh when we look at it)
-    const queue = await call('opp_candidates?select=id,deadline,apply_url,posted_at,source_active&status=eq.new&order=verified_at.asc.nullsfirst&limit=30', { headers: headers() });
+    const queue = await call('opp_candidates?select=id,deadline,apply_url,posted_at,source_active&status=eq.new&order=verified_at.asc.nullsfirst&limit=40', { headers: headers() });
     if (queue.ok && Array.isArray(queue.body)) {
       for (const q of queue.body as { id: string; deadline: string | null; apply_url: string | null; posted_at: string | null; source_active: boolean | null }[]) {
         if (Date.now() - started > budgetMs) break;
