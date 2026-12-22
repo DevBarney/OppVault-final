@@ -762,3 +762,29 @@ as $$
 $$;
 revoke all on function public.course_stats_public() from public;
 grant execute on function public.course_stats_public() to anon, authenticated, service_role;
+
+
+-- Hidden holding area for newly seen live coupons. Raw source wording is only material to rewrite from; never shown on the site.
+create table if not exists public.course_candidates (
+  courson_id text primary key,
+  title text not null,
+  coupon_code text,
+  discount_percent integer,
+  uses_remaining integer,
+  rating numeric(3,2),
+  review_count integer,
+  learner_count integer,
+  hours text,
+  topic text,
+  subtopic text,
+  has_certificate boolean,
+  image_url text,
+  raw_headline text,
+  raw_description text,
+  udemy_url text,
+  status text not null default 'new' check (status in ('new','published','skipped')),
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+alter table public.course_candidates enable row level security;
+create index if not exists course_candidates_status_idx on public.course_candidates (status, last_seen_at desc);

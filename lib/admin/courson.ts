@@ -16,6 +16,7 @@ export type CoursonReport = {
   matched: { byId: number; byTitle: number; byClose: number };
   unmatched: number;
   saved: number;
+  candidates: { added: number; refreshed: number; urlsResolved: number; waiting: number };
   error?: string;
 };
 
@@ -50,6 +51,39 @@ function jaccard(a: Set<string>, b: Set<string>): number {
   return both / (a.size + b.size - both);
 }
 
+const UDEMY = /https?:\/\/(?:www\.)?udemy\.com\/course\/([a-z0-9][a-z0-9_-]*)\/?/i;
+
+/** The plain Udemy course address with the coupon code on it, and nothing else (no tracking). */
+export function udemyLink(slug: string, code: string | null): string {
+  return `https://www.udemy.com/course/${slug}/${code ? `?couponCode=${encodeURIComponent(code)}` : ''}`;
+}
+
+/** Looks for a Udemy course address in any text field of a coupon record. */
+function udemySlugIn(c: Coupon): string | null {
+  for (const v of Object.values(c)) {
+    if (typeof v !== 'string') continue;
+    const m = v.match(UDEMY);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** Opens one coupon page and finds the Udemy course it points to. */
+async function udemySlugFromPage(id: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://courson.xyz/coupon/${encodeURIComponent(id)}`, {
+      headers: { 'user-agent': 'OppVaultBot/1.0', accept: 'text/html' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const m = (await res.text()).match(UDEMY);
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchAll(budgetMs: number): Promise<{ coupons: Coupon[]; total: number | null }> {
   const started = Date.now();
   const coupons: Coupon[] = [];
@@ -77,7 +111,8 @@ async function fetchAll(budgetMs: number): Promise<{ coupons: Coupon[]; total: n
 type Ours = { slug: string; title: string; source_url: string | null };
 
 export async function runCoursonSync(budgetMs = 20000): Promise<CoursonReport> {
-  const report: CoursonReport = { ok: false, fetched: 0, total: null, matched: { byId: 0, byTitle: 0, byClose: 0 }, unmatched: 0, saved: 0 };
+  const startedAt = Date.now();
+  const report: CoursonReport = { ok: false, fetched: 0, total: null, matched: { byId: 0, byTitle: 0, byClose: 0 }, unmatched: 0, saved: 0, candidates: { added: 0, refreshed: 0, urlsResolved: 0, waiting: 0 } };
   if (!dbConfigured()) return { ...report, error: 'The database is not connected.' };
   try {
     const { coupons, total } = await fetchAll(budgetMs);
@@ -97,16 +132,27 @@ export async function runCoursonSync(budgetMs = 20000): Promise<CoursonReport> {
       const k = normTitle(o.title);
       byTitle.set(k, [...(byTitle.get(k) ?? []), o]);
     }
+    // courses matched on an earlier night keep matching by the same id, even after their title changes
+    const known = await call('course_stats?select=slug,courson_id&courson_id=not.is.null&limit=5000', { headers: headers() });
+    const slugOf = new Map(ours.map((o) => [o.slug, o]));
+    if (known.ok && Array.isArray(known.body)) {
+      for (const k of known.body as { slug: string; courson_id: string }[]) {
+        const o = slugOf.get(k.slug);
+        if (o && k.courson_id && !byId.has(k.courson_id.toLowerCase())) byId.set(k.courson_id.toLowerCase(), o);
+      }
+    }
     const ourTokens = ours.map((o) => ({ o, t: tokens(o.title) }));
 
     const now = new Date().toISOString();
     const out = new Map<string, Record<string, unknown>>();
+    const candidates: Record<string, unknown>[] = [];
     for (const c of coupons) {
       const title = typeof c.title === 'string' ? c.title : '';
       const id = typeof c.id_name === 'string' ? c.id_name : '';
       if (!title && !id) continue;
       let hit: Ours | undefined;
       let how: 'byId' | 'byTitle' | 'byClose' | null = null;
+      let nearest = 0; // how close the best look-alike in our list is
       const idHit = id ? byId.get(id.toLowerCase()) : undefined;
       if (idHit) {
         hit = idHit;
@@ -120,6 +166,7 @@ export async function runCoursonSync(budgetMs = 20000): Promise<CoursonReport> {
           // very close wording, and clearly better than the runner-up
           const t = tokens(title);
           const scored = ourTokens.map((x) => ({ o: x.o, s: jaccard(t, x.t) })).sort((a, b) => b.s - a.s);
+          nearest = scored[0]?.s ?? 0;
           if (scored[0] && scored[0].s >= 0.9 && (!scored[1] || scored[0].s - scored[1].s >= 0.1)) {
             hit = scored[0].o;
             how = 'byClose';
@@ -128,6 +175,32 @@ export async function runCoursonSync(budgetMs = 20000): Promise<CoursonReport> {
       }
       if (!hit || !how) {
         report.unmatched++;
+        // A genuinely new course: nothing in our list looks like it. Keep it aside, hidden, to be rewritten by us before it ever goes live.
+        const code = typeof c.coupon_code === 'string' ? c.coupon_code.trim() : '';
+        const off = int(c.coupon_discount_percent);
+        const left = int(c.coupon_uses_remaining);
+        if (id && title && code && (off === null || off >= 100) && (left === null || left >= 10) && nearest < 0.8 && !byTitle.has(normTitle(title))) {
+          const slug = udemySlugIn(c);
+          candidates.push({
+            courson_id: id,
+            title: title.slice(0, 300),
+            coupon_code: code.slice(0, 60),
+            discount_percent: off,
+            uses_remaining: left,
+            rating: (() => { const r = num(c.rating); return r !== null && r > 0 && r <= 5 ? Math.round(r * 100) / 100 : null; })(),
+            review_count: int(c.num_reviews),
+            learner_count: int(c.num_subscribers),
+            hours: typeof c.content_info_short === 'string' ? c.content_info_short.slice(0, 40) : null,
+            topic: typeof c.primary_category === 'string' ? c.primary_category.slice(0, 80) : null,
+            subtopic: typeof c.primary_subcategory === 'string' ? c.primary_subcategory.slice(0, 80) : null,
+            has_certificate: typeof c.has_certificate === 'boolean' ? c.has_certificate : null,
+            image_url: typeof c.image_hq === 'string' ? c.image_hq.slice(0, 600) : typeof c.image === 'string' ? c.image.slice(0, 600) : null,
+            raw_headline: typeof c.headline === 'string' ? c.headline.slice(0, 600) : null,
+            raw_description: typeof c.description === 'string' ? c.description.slice(0, 4000) : null,
+            udemy_url: slug ? udemyLink(slug, code) : null,
+            last_seen_at: new Date().toISOString(),
+          });
+        }
         continue;
       }
       report.matched[how]++;
@@ -155,8 +228,50 @@ export async function runCoursonSync(budgetMs = 20000): Promise<CoursonReport> {
       report.saved += Math.min(200, list.length - i);
     }
     report.ok = true;
+    await saveCandidates(candidates, report, Math.max(3000, budgetMs - (Date.now() - startedAt)));
     return report;
   } catch (err) {
     return { ...report, error: err instanceof Error ? err.message : 'failed' };
+  }
+}
+
+/** Stores new coupons in the hidden holding table, keeping what we already worked out, then finds Udemy addresses for a few. */
+async function saveCandidates(list: Record<string, unknown>[], report: CoursonReport, budgetMs: number): Promise<void> {
+  try {
+    if (list.length) {
+      const ids = list.map((c) => c.courson_id as string);
+      const have = await call(`course_candidates?select=courson_id&courson_id=in.(${ids.map((i) => `"${i.replace(/"/g, '')}"`).join(',')})`, { headers: headers() });
+      const existing = new Set(have.ok && Array.isArray(have.body) ? (have.body as { courson_id: string }[]).map((r) => r.courson_id) : []);
+      const fresh = list.filter((c) => !existing.has(c.courson_id as string));
+      const again = list.filter((c) => existing.has(c.courson_id as string));
+      if (fresh.length) {
+        const r = await call('course_candidates?on_conflict=courson_id', { method: 'POST', headers: headers({ prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(fresh) });
+        if (r.ok) report.candidates.added = fresh.length;
+      }
+      for (const c of again) {
+        // only the live numbers change; the address and status we keep
+        const patch = { uses_remaining: c.uses_remaining, rating: c.rating, review_count: c.review_count, learner_count: c.learner_count, coupon_code: c.coupon_code, last_seen_at: c.last_seen_at };
+        const r = await call(`course_candidates?courson_id=eq.${encodeURIComponent(c.courson_id as string)}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify(patch) });
+        if (r.ok) report.candidates.refreshed++;
+      }
+    }
+    // a few per night: open the coupon page and read which Udemy course it is
+    const started = Date.now();
+    const need = await call('course_candidates?select=courson_id,coupon_code&udemy_url=is.null&status=eq.new&order=first_seen_at.desc&limit=25', { headers: headers() });
+    if (need.ok && Array.isArray(need.body)) {
+      for (const n of need.body as { courson_id: string; coupon_code: string | null }[]) {
+        if (Date.now() - started > budgetMs) break;
+        const slug = await udemySlugFromPage(n.courson_id);
+        if (slug) {
+          const r = await call(`course_candidates?courson_id=eq.${encodeURIComponent(n.courson_id)}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ udemy_url: udemyLink(slug, n.coupon_code) }) });
+          if (r.ok) report.candidates.urlsResolved++;
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+    const waiting = await call('course_candidates?select=courson_id&status=eq.new&udemy_url=not.is.null&limit=1000', { headers: headers() });
+    report.candidates.waiting = waiting.ok && Array.isArray(waiting.body) ? waiting.body.length : 0;
+  } catch {
+    /* holding-table trouble never affects the ratings or the site */
   }
 }
