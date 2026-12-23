@@ -49,8 +49,8 @@ const publicHttps = (u: unknown): string | null => {
 /** ReviceMyCv: structured list, newest first. The official link is `redirect_url` (never their own page). */
 async function fromRmcv(): Promise<Candidate[]> {
   const out: Candidate[] = [];
-  for (let page = 1; page <= 3; page++) {
-    const res = await fetch(`https://jobs.revicemycv.com/api/get-jobs.php?category=Internship&page=${page}`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(12000) });
+  for (let page = 1; page <= 2; page++) {
+    const res = await fetch(`https://jobs.revicemycv.com/api/get-jobs.php?category=Internship&page=${page}`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
     if (!res.ok) break;
     const body = (await res.json()) as { data?: Record<string, unknown>[] };
     const rows = Array.isArray(body.data) ? body.data : [];
@@ -91,7 +91,7 @@ async function fromOd(): Promise<Candidate[]> {
 }
 
 async function fromOdCategory(catId: number, category: Candidate['category']): Promise<Candidate[]> {
-  const res = await fetch(`https://opportunitydesk.org/wp-json/wp/v2/posts?categories=${catId}&per_page=20&_fields=id,date_gmt,modified_gmt,title,content`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const res = await fetch(`https://opportunitydesk.org/wp-json/wp/v2/posts?categories=${catId}&per_page=20&_fields=id,date_gmt,modified_gmt,title,content`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
   if (!res.ok) return [];
   const posts = (await res.json()) as { id: number; date_gmt?: string; modified_gmt?: string; title?: { rendered?: string }; content?: { rendered?: string } }[];
   const out: Candidate[] = [];
@@ -137,11 +137,11 @@ export async function verify(c: Pick<Candidate, 'deadline' | 'apply_url' | 'post
 }
 
 export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
-  const started = Date.now();
   const report: CollectReport = { ok: false, found: 0, added: 0, verified: { live: 0, needs_check: 0, dead: 0, expired: 0 } };
   if (!dbConfigured()) return { ...report, error: 'The database is not connected.' };
   try {
-    const found = [...(await fromRmcv().catch(() => [])), ...(await fromOd().catch(() => []))];
+    const [a, b] = await Promise.all([fromRmcv().catch(() => []), fromOd().catch(() => [])]);
+    const found = [...a, ...b];
     report.found = found.length;
     if (found.length) {
       // new ones only: what we already hold keeps its status and its work
@@ -170,18 +170,21 @@ export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
         if (r.ok) report.added = fresh.length;
       }
       // keep "last seen" and the site's active flag current for the ones still listed
-      for (const c of found.filter((x) => held.has(`${x.source}:${x.source_id}`)).slice(0, 40)) {
+      for (const c of found.filter((x) => held.has(`${x.source}:${x.source_id}`)).slice(0, 8)) {
         await call(`opp_candidates?source=eq.${c.source}&source_id=eq.${encodeURIComponent(c.source_id)}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ last_seen_at: new Date().toISOString(), source_active: c.source_active }) });
       }
     }
     // check the ones not yet checked, then re-check the oldest checks (anything unpublished must be fresh when we look at it)
     const queue = await call('opp_candidates?select=id,deadline,apply_url,posted_at,source_active&status=eq.new&order=verified_at.asc.nullsfirst&limit=40', { headers: headers() });
     if (queue.ok && Array.isArray(queue.body)) {
-      for (const q of queue.body as { id: string; deadline: string | null; apply_url: string | null; posted_at: string | null; source_active: boolean | null }[]) {
-        if (Date.now() - started > budgetMs) break;
-        const v = await verify(q);
-        report.verified[v.verify_status]++;
-        await call(`opp_candidates?id=eq.${q.id}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ ...v, verified_at: new Date().toISOString() }) });
+      const vstart = Date.now();
+      const list = queue.body as { id: string; deadline: string | null; apply_url: string | null; posted_at: string | null; source_active: boolean | null }[];
+      for (let i = 0; i < list.length && Date.now() - vstart < budgetMs - 6000; i += 5) {
+        await Promise.all(list.slice(i, i + 5).map(async (q) => {
+          const v = await verify(q);
+          report.verified[v.verify_status]++;
+          await call(`opp_candidates?id=eq.${q.id}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ ...v, verified_at: new Date().toISOString() }) });
+        }));
       }
     }
     report.ok = true;
