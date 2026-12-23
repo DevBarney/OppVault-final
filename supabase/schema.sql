@@ -814,3 +814,4 @@ create table if not exists public.opp_candidates (
 );
 alter table public.opp_candidates enable row level security;
 create index if not exists opp_candidates_status_idx on public.opp_candidates (status, verify_status, deadline);
+alter table public.opp_candidates add column if not exists dup_of text;

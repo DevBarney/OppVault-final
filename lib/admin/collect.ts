@@ -8,7 +8,7 @@
 
 import { parseDeadline } from '../deadlineParse';
 import { call, dbConfigured, headers } from './db';
-import { normTitle } from './courson';
+import { compare, type Facts } from '../dedupe';
 import { checkUrl } from './linkcheck';
 
 const UA = 'OppVaultBot/1.0';
@@ -149,10 +149,23 @@ export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
       const held = new Set(have.ok && Array.isArray(have.body) ? (have.body as { source: string; source_id: string }[]).map((r) => `${r.source}:${r.source_id}`) : []);
       const fresh = found.filter((c) => !held.has(`${c.source}:${c.source_id}`));
       if (fresh.length) {
-        // anything we already list on the site is set aside, not collected twice
-        const mine = await call('opportunities?select=title&limit=6000', { headers: headers() });
-        const onSite = new Set(mine.ok && Array.isArray(mine.body) ? (mine.body as { title: string }[]).map((r) => normTitle(r.title)) : []);
-        const rows = fresh.map((c) => (onSite.has(normTitle(c.title)) ? { ...c, status: 'skipped', verify_note: 'Already on OppVault.' } : { ...c, status: 'new', verify_note: null }));
+        // Compare on facts (official link, organisation, programme name, deadline), never on wording, against
+        // everything on the site, everything already held from any source, and the rest of tonight's batch.
+        const mine = await call('opportunities?select=title,provider,source_url,deadline,category&limit=6000', { headers: headers() });
+        const known: Facts[] = mine.ok && Array.isArray(mine.body) ? (mine.body as { title: string; provider: string | null; source_url: string | null; deadline: string | null; category: string }[]).map((r) => ({ title: r.title, org: r.provider, url: r.source_url, deadline: r.deadline, category: r.category })) : [];
+        const heldRows = await call('opp_candidates?select=title,org,apply_url,deadline,category&limit=5000', { headers: headers() });
+        if (heldRows.ok && Array.isArray(heldRows.body)) for (const r of heldRows.body as { title: string; org: string | null; apply_url: string | null; deadline: string | null; category: string }[]) known.push({ title: r.title, org: r.org, url: r.apply_url, deadline: r.deadline, category: r.category });
+        const rows = fresh.map((c) => {
+          const me: Facts = { title: c.title, org: c.org, url: c.apply_url, deadline: c.deadline, category: c.category };
+          let maybe: string | null = null;
+          for (const k of known) {
+            const m = compare(me, k);
+            if (m === 'same') return { ...c, status: 'skipped', verify_note: 'Duplicate of a listing we already have.', dup_of: k.title.slice(0, 200) };
+            if (m === 'maybe' && !maybe) maybe = k.title.slice(0, 200);
+          }
+          known.push(me);
+          return { ...c, status: 'new', verify_note: null, dup_of: maybe };
+        });
         const r = await call('opp_candidates?on_conflict=source,source_id', { method: 'POST', headers: headers({ prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(rows) });
         if (r.ok) report.added = fresh.length;
       }
