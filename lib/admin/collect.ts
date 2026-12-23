@@ -11,7 +11,7 @@ import { call, dbConfigured, headers } from './db';
 import { compare, type Facts } from '../dedupe';
 import { checkUrl } from './linkcheck';
 
-const UA = 'OppVaultBot/1.0';
+const UA = 'OVBot/1.0 (+https://www.oppvault.app; hello@oppvault.app)';
 const MIN_DAYS_LEFT = 5;
 const FRESH_DAYS_NO_DEADLINE = 30;
 

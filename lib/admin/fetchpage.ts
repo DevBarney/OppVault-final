@@ -3,7 +3,7 @@
 import { assertPublic } from './linkcheck';
 
 const MAX_BYTES = 1_500_000;
-const UA = 'Mozilla/5.0 (compatible; OppVaultBot/1.0; +https://oppvault.app)';
+const UA = 'Mozilla/5.0 (compatible; OVBot/1.0; +https://www.oppvault.app; hello@oppvault.app)';
 
 export type Page = { ok: true; html: string; finalUrl: string } | { ok: false; error: string };
 

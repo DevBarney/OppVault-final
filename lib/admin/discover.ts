@@ -64,7 +64,7 @@ async function searchCandidates(query: string, pageUrl: string): Promise<Candida
   try {
     const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
       signal: AbortSignal.timeout(8000),
-      headers: { 'user-agent': 'Mozilla/5.0 (compatible; OppVaultBot/1.0; +https://oppvault.app)', accept: 'text/html' },
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; OVBot/1.0; +https://www.oppvault.app; hello@oppvault.app)', accept: 'text/html' },
     });
     if (!res.ok) return [];
     const html = (await res.text()).slice(0, 400_000);
