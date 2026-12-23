@@ -57,8 +57,32 @@ function ocr(png) {
 
 const tidy = (t) => t.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 
+// First try: an ordinary download, like OVBot does everywhere else. Fast and light.
+async function plainRead(url) {
+  try {
+    const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    const type = res.headers.get('content-type') || '';
+    if (!res.ok || !/html|text/i.test(type)) return '';
+    const html = (await res.text()).slice(0, 1_500_000);
+    return tidy(
+      html
+        .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<\/(p|div|li|h\d|tr|br)>|<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&#?\w+;/g, ' ')
+    );
+  } catch {
+    return '';
+  }
+}
+
 async function readPage(browser, url) {
   if (!(await allowedByRobots(url))) return { status: 'blocked', text: null, method: null };
+  const plain = await plainRead(url);
+  if (plain.length >= 600) return { status: 'ok', text: plain, method: 'page' };
+  // The ordinary read got too little (the page builds its text with scripts, or blocks plain downloads): use the browser.
   const ctx = await browser.newContext({ userAgent: UA, viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   try {
