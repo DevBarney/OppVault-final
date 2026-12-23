@@ -8,6 +8,7 @@
 
 import { parseDeadline } from '../deadlineParse';
 import { call, dbConfigured, headers } from './db';
+import { compare, type Facts } from '../dedupe';
 import { checkUrl } from './linkcheck';
 
 const UA = 'OppVaultBot/1.0';
@@ -17,7 +18,7 @@ const FRESH_DAYS_NO_DEADLINE = 30;
 type Candidate = {
   source: 'rmcv' | 'od';
   source_id: string;
-  category: 'internships';
+  category: 'internships' | 'scholarships' | 'fellowships' | 'grants';
   title: string;
   org: string | null;
   location: string | null;
@@ -48,8 +49,8 @@ const publicHttps = (u: unknown): string | null => {
 /** ReviceMyCv: structured list, newest first. The official link is `redirect_url` (never their own page). */
 async function fromRmcv(): Promise<Candidate[]> {
   const out: Candidate[] = [];
-  for (let page = 1; page <= 3; page++) {
-    const res = await fetch(`https://jobs.revicemycv.com/api/get-jobs.php?category=Internship&page=${page}`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(12000) });
+  for (let page = 1; page <= 2; page++) {
+    const res = await fetch(`https://jobs.revicemycv.com/api/get-jobs.php?category=Internship&page=${page}`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
     if (!res.ok) break;
     const body = (await res.json()) as { data?: Record<string, unknown>[] };
     const rows = Array.isArray(body.data) ? body.data : [];
@@ -77,8 +78,20 @@ async function fromRmcv(): Promise<Candidate[]> {
 }
 
 /** Opportunity Desk: category 161 (internships). The deadline and the "apply" link are in the article. */
+const OD_CATEGORIES: { id: number; category: Candidate['category'] }[] = [
+  { id: 161, category: 'internships' },
+  { id: 6, category: 'scholarships' },
+  { id: 24, category: 'fellowships' },
+  { id: 30, category: 'grants' },
+];
+
 async function fromOd(): Promise<Candidate[]> {
-  const res = await fetch('https://opportunitydesk.org/wp-json/wp/v2/posts?categories=161&per_page=20&_fields=id,date_gmt,modified_gmt,title,content', { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const all = await Promise.all(OD_CATEGORIES.map((c) => fromOdCategory(c.id, c.category).catch(() => [])));
+  return all.flat();
+}
+
+async function fromOdCategory(catId: number, category: Candidate['category']): Promise<Candidate[]> {
+  const res = await fetch(`https://opportunitydesk.org/wp-json/wp/v2/posts?categories=${catId}&per_page=20&_fields=id,date_gmt,modified_gmt,title,content`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
   if (!res.ok) return [];
   const posts = (await res.json()) as { id: number; date_gmt?: string; modified_gmt?: string; title?: { rendered?: string }; content?: { rendered?: string } }[];
   const out: Candidate[] = [];
@@ -90,14 +103,14 @@ async function fromOd(): Promise<Candidate[]> {
     for (const a of html.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
       const anchor = plain(a[2]);
       const href = publicHttps(decode(a[1]));
-      if (href && /apply|application/i.test(anchor) && !/opportunitydesk\.org/i.test(href)) {
+      if (href && /apply|application|official (web)?(site|page|link)|more information|read more here/i.test(anchor) && !/opportunitydesk\.org/i.test(href)) {
         apply = href;
         break;
       }
     }
     const text = plain(html);
     out.push({
-      source: 'od', source_id: String(p.id), category: 'internships', title: title.slice(0, 300), org: null, location: null,
+      source: 'od', source_id: String(p.id), category, title: title.slice(0, 300), org: null, location: null,
       deadline: parseDeadline(text), apply_url: apply, raw_text: text.slice(0, 8000),
       posted_at: p.date_gmt ? `${p.date_gmt}Z` : null, source_active: null,
     });
@@ -124,11 +137,11 @@ export async function verify(c: Pick<Candidate, 'deadline' | 'apply_url' | 'post
 }
 
 export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
-  const started = Date.now();
   const report: CollectReport = { ok: false, found: 0, added: 0, verified: { live: 0, needs_check: 0, dead: 0, expired: 0 } };
   if (!dbConfigured()) return { ...report, error: 'The database is not connected.' };
   try {
-    const found = [...(await fromRmcv().catch(() => [])), ...(await fromOd().catch(() => []))];
+    const [a, b] = await Promise.all([fromRmcv().catch(() => []), fromOd().catch(() => [])]);
+    const found = [...a, ...b];
     report.found = found.length;
     if (found.length) {
       // new ones only: what we already hold keeps its status and its work
@@ -136,22 +149,42 @@ export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
       const held = new Set(have.ok && Array.isArray(have.body) ? (have.body as { source: string; source_id: string }[]).map((r) => `${r.source}:${r.source_id}`) : []);
       const fresh = found.filter((c) => !held.has(`${c.source}:${c.source_id}`));
       if (fresh.length) {
-        const r = await call('opp_candidates?on_conflict=source,source_id', { method: 'POST', headers: headers({ prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(fresh) });
+        // Compare on facts (official link, organisation, programme name, deadline), never on wording, against
+        // everything on the site, everything already held from any source, and the rest of tonight's batch.
+        const mine = await call('opportunities?select=title,provider,source_url,deadline,category&limit=6000', { headers: headers() });
+        const known: Facts[] = mine.ok && Array.isArray(mine.body) ? (mine.body as { title: string; provider: string | null; source_url: string | null; deadline: string | null; category: string }[]).map((r) => ({ title: r.title, org: r.provider, url: r.source_url, deadline: r.deadline, category: r.category })) : [];
+        const heldRows = await call('opp_candidates?select=title,org,apply_url,deadline,category&limit=5000', { headers: headers() });
+        if (heldRows.ok && Array.isArray(heldRows.body)) for (const r of heldRows.body as { title: string; org: string | null; apply_url: string | null; deadline: string | null; category: string }[]) known.push({ title: r.title, org: r.org, url: r.apply_url, deadline: r.deadline, category: r.category });
+        const rows = fresh.map((c) => {
+          const me: Facts = { title: c.title, org: c.org, url: c.apply_url, deadline: c.deadline, category: c.category };
+          let maybe: string | null = null;
+          for (const k of known) {
+            const m = compare(me, k);
+            if (m === 'same') return { ...c, status: 'skipped', verify_note: 'Duplicate of a listing we already have.', dup_of: k.title.slice(0, 200) };
+            if (m === 'maybe' && !maybe) maybe = k.title.slice(0, 200);
+          }
+          known.push(me);
+          return { ...c, status: 'new', verify_note: null, dup_of: maybe };
+        });
+        const r = await call('opp_candidates?on_conflict=source,source_id', { method: 'POST', headers: headers({ prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(rows) });
         if (r.ok) report.added = fresh.length;
       }
       // keep "last seen" and the site's active flag current for the ones still listed
-      for (const c of found.filter((x) => held.has(`${x.source}:${x.source_id}`)).slice(0, 40)) {
+      for (const c of found.filter((x) => held.has(`${x.source}:${x.source_id}`)).slice(0, 8)) {
         await call(`opp_candidates?source=eq.${c.source}&source_id=eq.${encodeURIComponent(c.source_id)}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ last_seen_at: new Date().toISOString(), source_active: c.source_active }) });
       }
     }
     // check the ones not yet checked, then re-check the oldest checks (anything unpublished must be fresh when we look at it)
-    const queue = await call('opp_candidates?select=id,deadline,apply_url,posted_at,source_active&status=eq.new&order=verified_at.asc.nullsfirst&limit=30', { headers: headers() });
+    const queue = await call('opp_candidates?select=id,deadline,apply_url,posted_at,source_active&status=eq.new&order=verified_at.asc.nullsfirst&limit=40', { headers: headers() });
     if (queue.ok && Array.isArray(queue.body)) {
-      for (const q of queue.body as { id: string; deadline: string | null; apply_url: string | null; posted_at: string | null; source_active: boolean | null }[]) {
-        if (Date.now() - started > budgetMs) break;
-        const v = await verify(q);
-        report.verified[v.verify_status]++;
-        await call(`opp_candidates?id=eq.${q.id}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ ...v, verified_at: new Date().toISOString() }) });
+      const vstart = Date.now();
+      const list = queue.body as { id: string; deadline: string | null; apply_url: string | null; posted_at: string | null; source_active: boolean | null }[];
+      for (let i = 0; i < list.length && Date.now() - vstart < budgetMs - 6000; i += 5) {
+        await Promise.all(list.slice(i, i + 5).map(async (q) => {
+          const v = await verify(q);
+          report.verified[v.verify_status]++;
+          await call(`opp_candidates?id=eq.${q.id}`, { method: 'PATCH', headers: headers({ prefer: 'return=minimal' }), body: JSON.stringify({ ...v, verified_at: new Date().toISOString() }) });
+        }));
       }
     }
     report.ok = true;
