@@ -817,3 +817,9 @@ create index if not exists opp_candidates_status_idx on public.opp_candidates (s
 alter table public.opp_candidates add column if not exists dup_of text;
 -- What a published description was written from: the organisation's own page, or (when that page could not be read) the listing's article.
 alter table public.opp_candidates add column if not exists basis text check (basis in ('official','listing'));
+-- Text read from the organisation's own apply page by the page reader (OVBot renderer), used when writing our own description.
+alter table public.opp_candidates
+  add column if not exists official_text text,
+  add column if not exists official_status text check (official_status in ('ok','thin','blocked','failed')),
+  add column if not exists official_method text check (official_method in ('page','ocr')),
+  add column if not exists official_read_at timestamptz;

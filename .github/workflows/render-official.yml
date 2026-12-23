@@ -1,0 +1,41 @@
+name: OVBot page reader
+
+# Every night, opens the official apply pages of newly found opportunities in a real browser and saves the text it can read
+# (using OCR on a screenshot when the page keeps its words in pictures). Needs one repository secret: CRON_SECRET (the same
+# value the site uses for its nightly jobs). Scheduled runs only happen on the default branch (main).
+
+on:
+  schedule:
+    - cron: '45 2 * * *' # 02:45 UTC, after the nightly collection (03:45 in Lagos)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-reader
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install the browser and OCR
+        run: |
+          mkdir /tmp/reader && cd /tmp/reader
+          npm init -y >/dev/null
+          npm install playwright@1.49.1 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          sudo apt-get install -y tesseract-ocr >/dev/null
+      - name: Read the pages
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: https://www.oppvault.app
+        run: |
+          cp scripts/render-official.mjs /tmp/reader/
+          cd /tmp/reader && node render-official.mjs
