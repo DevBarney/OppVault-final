@@ -823,3 +823,11 @@ alter table public.opp_candidates
   add column if not exists official_status text check (official_status in ('ok','thin','blocked','failed')),
   add column if not exists official_method text check (official_method in ('page','ocr')),
   add column if not exists official_read_at timestamptz;
+-- Checked Udemy details and our own wording for new coupon candidates (held until approved).
+alter table public.course_candidates
+  add column if not exists udemy_title text,
+  add column if not exists coupon_expires date,
+  add column if not exists uses_left int,
+  add column if not exists checked_at timestamptz,
+  add column if not exists rw_summary text,
+  add column if not exists rw_description text;
