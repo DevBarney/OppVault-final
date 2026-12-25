@@ -815,3 +815,19 @@ create table if not exists public.opp_candidates (
 alter table public.opp_candidates enable row level security;
 create index if not exists opp_candidates_status_idx on public.opp_candidates (status, verify_status, deadline);
 alter table public.opp_candidates add column if not exists dup_of text;
+-- What a published description was written from: the organisation's own page, or (when that page could not be read) the listing's article.
+alter table public.opp_candidates add column if not exists basis text check (basis in ('official','listing'));
+-- Text read from the organisation's own apply page by the page reader (OVBot renderer), used when writing our own description.
+alter table public.opp_candidates
+  add column if not exists official_text text,
+  add column if not exists official_status text check (official_status in ('ok','thin','blocked','failed')),
+  add column if not exists official_method text check (official_method in ('page','ocr')),
+  add column if not exists official_read_at timestamptz;
+-- Checked Udemy details and our own wording for new coupon candidates (held until approved).
+alter table public.course_candidates
+  add column if not exists udemy_title text,
+  add column if not exists coupon_expires date,
+  add column if not exists uses_left int,
+  add column if not exists checked_at timestamptz,
+  add column if not exists rw_summary text,
+  add column if not exists rw_description text;

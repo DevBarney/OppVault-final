@@ -78,7 +78,7 @@ export function udemyCourseId(imageUrl: string | null | undefined): string | nul
 async function udemySlugFromCourseId(courseId: string): Promise<string | null> {
   try {
     const res = await fetch(`https://www.udemy.com/api-2.0/courses/${courseId}/?fields[course]=url`, {
-      headers: { 'user-agent': 'OppVaultBot/1.0', accept: 'application/json' },
+      headers: { 'user-agent': 'OVBot/1.0 (+https://www.oppvault.app; hello@oppvault.app)', accept: 'application/json' },
       cache: 'no-store',
       signal: AbortSignal.timeout(10000),
     });
@@ -103,7 +103,7 @@ const decode = (t: string): string =>
 async function udemySlugFromStudyBullet(title: string): Promise<string | null> {
   try {
     const url = `https://studybullet.com/wp-json/wp/v2/posts?search=${encodeURIComponent(title.slice(0, 120))}&per_page=6&_fields=title,content`;
-    const res = await fetch(url, { headers: { 'user-agent': 'OppVaultBot/1.0', accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    const res = await fetch(url, { headers: { 'user-agent': 'OVBot/1.0 (+https://www.oppvault.app; hello@oppvault.app)', accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
     const posts = (await res.json()) as { title?: { rendered?: string }; content?: { rendered?: string } }[];
     const want = normTitle(title);
@@ -124,7 +124,7 @@ async function fetchAll(budgetMs: number): Promise<{ coupons: Coupon[]; total: n
     if (Date.now() - started > budgetMs) break;
     const res = await fetch(ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': 'OppVaultBot/1.0', accept: 'application/json' },
+      headers: { 'content-type': 'application/json', 'user-agent': 'OVBot/1.0 (+https://www.oppvault.app; hello@oppvault.app)', accept: 'application/json' },
       body: JSON.stringify({ offset, filters: {} }),
       cache: 'no-store',
       signal: AbortSignal.timeout(12000),

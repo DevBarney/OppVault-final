@@ -11,12 +11,12 @@ import { call, dbConfigured, headers } from './db';
 import { compare, type Facts } from '../dedupe';
 import { checkUrl } from './linkcheck';
 
-const UA = 'OppVaultBot/1.0';
+const UA = 'OVBot/1.0 (+https://www.oppvault.app; hello@oppvault.app)';
 const MIN_DAYS_LEFT = 5;
 const FRESH_DAYS_NO_DEADLINE = 30;
 
 type Candidate = {
-  source: 'rmcv' | 'od';
+  source: 'rmcv' | 'od' | 'sp';
   source_id: string;
   category: 'internships' | 'scholarships' | 'fellowships' | 'grants';
   title: string;
@@ -91,7 +91,16 @@ async function fromOd(): Promise<Candidate[]> {
 }
 
 async function fromOdCategory(catId: number, category: Candidate['category']): Promise<Candidate[]> {
-  const res = await fetch(`https://opportunitydesk.org/wp-json/wp/v2/posts?categories=${catId}&per_page=20&_fields=id,date_gmt,modified_gmt,title,content`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  return fromWp('https://opportunitydesk.org', `categories=${catId}`, 'od', category);
+}
+
+/** Scholar Positions: every post is a scholarship. */
+function fromSp(): Promise<Candidate[]> {
+  return fromWp('https://scholarpositions.com', '', 'sp', 'scholarships').catch(() => []);
+}
+
+async function fromWp(base: string, filter: string, source: 'od' | 'sp', category: Candidate['category']): Promise<Candidate[]> {
+  const res = await fetch(`${base}/wp-json/wp/v2/posts?${filter}&per_page=20&_fields=id,date_gmt,modified_gmt,title,content`, { headers: { 'user-agent': UA, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
   if (!res.ok) return [];
   const posts = (await res.json()) as { id: number; date_gmt?: string; modified_gmt?: string; title?: { rendered?: string }; content?: { rendered?: string } }[];
   const out: Candidate[] = [];
@@ -103,14 +112,14 @@ async function fromOdCategory(catId: number, category: Candidate['category']): P
     for (const a of html.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
       const anchor = plain(a[2]);
       const href = publicHttps(decode(a[1]));
-      if (href && /apply|application|official (web)?(site|page|link)|more information|read more here/i.test(anchor) && !/opportunitydesk\.org/i.test(href)) {
+      if (href && /apply|application|official (web)?(site|page|link)|more information|read more here/i.test(anchor) && !href.includes(new URL(base).hostname.replace(/^www\./, ''))) {
         apply = href;
         break;
       }
     }
     const text = plain(html);
     out.push({
-      source: 'od', source_id: String(p.id), category, title: title.slice(0, 300), org: null, location: null,
+      source, source_id: String(p.id), category, title: title.slice(0, 300), org: null, location: null,
       deadline: parseDeadline(text), apply_url: apply, raw_text: text.slice(0, 8000),
       posted_at: p.date_gmt ? `${p.date_gmt}Z` : null, source_active: null,
     });
@@ -140,8 +149,8 @@ export async function runCollect(budgetMs = 14000): Promise<CollectReport> {
   const report: CollectReport = { ok: false, found: 0, added: 0, verified: { live: 0, needs_check: 0, dead: 0, expired: 0 } };
   if (!dbConfigured()) return { ...report, error: 'The database is not connected.' };
   try {
-    const [a, b] = await Promise.all([fromRmcv().catch(() => []), fromOd().catch(() => [])]);
-    const found = [...a, ...b];
+    const [a, b, c] = await Promise.all([fromRmcv().catch(() => []), fromOd().catch(() => []), fromSp()]);
+    const found = [...a, ...b, ...c];
     report.found = found.length;
     if (found.length) {
       // new ones only: what we already hold keeps its status and its work
