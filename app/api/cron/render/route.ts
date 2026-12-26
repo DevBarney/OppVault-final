@@ -18,6 +18,10 @@ function authorised(request: Request): boolean {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
+// Apply links that only open a form (Google Forms, Microsoft Forms, Typeform and similar) say little about the opportunity itself.
+// For these the description is written from the listing's article instead, so the reader never opens them.
+const FORM_HOST = /(^|\.)(docs\.google\.com|forms\.gle|forms\.office\.com|forms\.cloud\.microsoft|jotform\.com|typeform\.com|tally\.so|airtable\.com|smartsheet\.com|surveymonkey\.com|forms\.zohopublic\.com|formstack\.com|cognitoforms\.com)$/i;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request): Promise<Response> {
@@ -30,6 +34,14 @@ export async function GET(request: Request): Promise<Response> {
     try {
       const u = new URL(row.apply_url);
       if (u.protocol !== 'https:') continue;
+      if (FORM_HOST.test(u.hostname)) {
+        await call(`opp_candidates?id=eq.${row.id}`, {
+          method: 'PATCH',
+          headers: headers({ prefer: 'return=minimal' }),
+          body: JSON.stringify({ official_status: 'blocked', official_read_at: new Date().toISOString() }),
+        });
+        continue;
+      }
       await assertPublic(u); // never point the reader at a private address
       items.push({ id: row.id, url: u.toString() });
     } catch {
