@@ -18,31 +18,56 @@ if (!SECRET) {
 }
 const auth = { authorization: `Bearer ${SECRET}`, 'content-type': 'application/json' };
 
+// Does a robots path rule match this path? Supports * (anything) and a trailing $ (end of path).
+function ruleMatches(rule, path) {
+  const end = rule.endsWith('$');
+  const body = end ? rule.slice(0, -1) : rule;
+  const re = new RegExp('^' + body.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (end ? '$' : ''));
+  return re.test(path);
+}
+
+// Rules for OVBot if the file names it, otherwise the rules for everyone. The longest matching rule wins, and Allow beats Disallow on a tie.
+export function robotsAllows(txt, path) {
+  const groups = [];
+  let cur = null;
+  let lastWasAgent = false;
+  for (const raw of txt.split(/\r?\n/)) {
+    const l = raw.replace(/#.*/, '').trim();
+    const m = l.match(/^([a-z-]+)\s*:\s*(.*)$/i);
+    if (!m) continue;
+    const k = m[1].toLowerCase();
+    const v = m[2].trim();
+    if (k === 'user-agent') {
+      if (!cur || !lastWasAgent) {
+        cur = { agents: [], rules: [] };
+        groups.push(cur);
+      }
+      cur.agents.push(v.toLowerCase());
+      lastWasAgent = true;
+      continue;
+    }
+    lastWasAgent = false;
+    if (cur && (k === 'allow' || k === 'disallow')) cur.rules.push({ allow: k === 'allow', rule: v });
+  }
+  const mine = groups.filter((g) => g.agents.some((a) => a.includes('ovbot')));
+  const use = mine.length ? mine : groups.filter((g) => g.agents.includes('*'));
+  let best = null;
+  for (const g of use) {
+    for (const r of g.rules) {
+      if (!r.rule) continue; // an empty Disallow allows everything
+      if (!ruleMatches(r.rule, path)) continue;
+      if (!best || r.rule.length > best.rule.length || (r.rule.length === best.rule.length && r.allow)) best = r;
+    }
+  }
+  return !best || best.allow;
+}
+
 async function allowedByRobots(url) {
   try {
     const u = new URL(url);
     const res = await fetch(`${u.origin}/robots.txt`, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) return true; // no robots file means no rules
-    const lines = (await res.text()).split(/\r?\n/).map((l) => l.replace(/#.*/, '').trim());
-    let applies = false;
-    let any = false;
-    const disallow = [];
-    for (const l of lines) {
-      const m = l.match(/^([a-z-]+)\s*:\s*(.*)$/i);
-      if (!m) continue;
-      const k = m[1].toLowerCase();
-      const v = m[2].trim();
-      if (k === 'user-agent') {
-        if (any) applies = false;
-        any = false;
-        if (v === '*' || /ovbot/i.test(v)) applies = true;
-        continue;
-      }
-      any = true;
-      if (applies && k === 'disallow' && v) disallow.push(v);
-    }
-    const path = u.pathname + u.search;
-    return !disallow.some((d) => (d === '/' ? true : path.startsWith(d.replace(/\*.*$/, ''))));
+    return robotsAllows(await res.text(), u.pathname + u.search);
   } catch {
     return true;
   }
